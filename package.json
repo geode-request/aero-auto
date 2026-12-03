@@ -1,0 +1,35 @@
+{
+  "name": "aero-auto",
+  "private": true,
+  "version": "0.1.0",
+  "description": "AERO AUTO - AI operating system, agent orchestration and automation platform",
+  "workspaces": [
+    "shared",
+    "local-runtime",
+    "frontend",
+    "mcp-servers/aero-tools"
+  ],
+  "scripts": {
+    "dev": "concurrently -n runtime,web -c cyan,magenta \"npm run dev -w local-runtime\" \"npm run dev -w frontend\"",
+    "dev:runtime": "npm run dev -w local-runtime",
+    "dev:web": "npm run dev -w frontend",
+    "build": "npm run build -w shared && npm run build -w mcp-servers/aero-tools && npm run build -w local-runtime && npm run build -w frontend",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "lint": "eslint .",
+    "test": "vitest run"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@types/node": "^26.6.11",
+    "concurrently": "^10.1.0",
+    "eslint": "^10.16.0",
+    "eslint-plugin-react-hooks": "^7.1.1",
+    "globals": "^17.15.0",
+    "typescript": "^5.9.3",
+    "typescript-eslint": "^8.74.0",
+    "vitest": "^5.1.2"
+  }
+}

@@ -1,0 +1,51 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import { fileURLToPath } from 'node:url';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+export const RUNTIME_ROOT = path.resolve(here, '..');
+export const REPO_ROOT = path.resolve(RUNTIME_ROOT, '..');
+
+function list(v: string | undefined): string[] {
+  return (v ?? '').split(/[;,]/).map((s) => s.trim()).filter(Boolean);
+}
+
+const dataDir = path.resolve(RUNTIME_ROOT, process.env.AERO_DATA_DIR ?? '.aero');
+fs.mkdirSync(dataDir, { recursive: true });
+
+const defaultWorkspace = path.join(dataDir, 'workspace');
+fs.mkdirSync(defaultWorkspace, { recursive: true });
+
+export const config = {
+  version: '0.1.0',
+  host: process.env.AERO_HOST ?? '127.0.0.1',
+  port: Number(process.env.AERO_PORT ?? 4317),
+  allowedOrigins: list(process.env.AERO_ALLOWED_ORIGINS).length
+    ? list(process.env.AERO_ALLOWED_ORIGINS)
+    : ['http://localhost:5173', 'http://127.0.0.1:5173'],
+  supabaseUrl: process.env.SUPABASE_URL ?? '',
+  supabaseKey: process.env.SUPABASE_PUBLISHABLE_KEY ?? process.env.SUPABASE_ANON_KEY ?? '',
+  anthropicConfigured: Boolean(process.env.ANTHROPIC_API_KEY || process.env.ANTHROPIC_AUTH_TOKEN),
+  dataDir,
+  workspaceRoots: (list(process.env.AERO_WORKSPACE_ROOTS).length ? list(process.env.AERO_WORKSPACE_ROOTS) : [defaultWorkspace])
+    .map((p) => path.resolve(p)),
+  customMcpDir: path.join(REPO_ROOT, 'mcp-servers', 'custom'),
+  terminalTimeoutMs: Number(process.env.AERO_TERMINAL_TIMEOUT_MS ?? 10 * 60_000),
+  claudeCodeCommand: process.env.AERO_CLAUDE_CODE_COMMAND ?? 'claude',
+};
+
+if (!config.supabaseUrl || !config.supabaseKey) {
+  console.warn('[config] SUPABASE_URL / SUPABASE_PUBLISHABLE_KEY not set - copy local-runtime/.env.example to .env');
+}
+
+/** Pairing token that the browser must present on every request. */
+function loadToken(): string {
+  if (process.env.AERO_RUNTIME_TOKEN) return process.env.AERO_RUNTIME_TOKEN;
+  const file = path.join(dataDir, 'runtime-token');
+  if (fs.existsSync(file)) return fs.readFileSync(file, 'utf8').trim();
+  const token = crypto.randomBytes(24).toString('base64url');
+  fs.writeFileSync(file, token, { mode: 0o600 });
+  return token;
+}
+export const runtimeToken = loadToken();
