@@ -1,11 +1,10 @@
-import { StrictMode, lazy, Suspense, useEffect } from 'react';
+import { StrictMode, lazy, Suspense } from 'react';
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { Toaster } from 'sonner';
 import './index.css';
-import { useSession, useRuntime } from '@/lib/hooks';
+import { useSession } from '@/lib/hooks';
 import { supabaseConfigured } from '@/lib/supabase';
-import { pairRuntime, runtimeConfig } from '@/lib/runtime';
 import { AppShell, useTheme } from '@/components/layout/AppShell';
 import { Spinner } from '@/components/ui';
 import AuthPage from '@/pages/Auth';
@@ -29,15 +28,6 @@ const ActivityCenter = lazy(() => import('@/pages/ActivityCenter'));
 const Permissions = lazy(() => import('@/pages/Permissions'));
 const SettingsPage = lazy(() => import('@/pages/Settings'));
 
-function AutoPair() {
-  const rt = useRuntime();
-  useEffect(() => {
-    // Pair automatically once the runtime is reachable and the user has entered its token.
-    if (rt.online && !rt.paired && runtimeConfig.token) void pairRuntime().catch(() => {});
-  }, [rt.online, rt.paired]);
-  return null;
-}
-
 function App() {
   useTheme();
   const { session, loading } = useSession();
@@ -48,7 +38,6 @@ function App() {
   if (!session) return <AuthPage />;
   return (
     <>
-      <AutoPair />
       <Suspense fallback={<div className="grid h-full place-items-center"><Spinner /></div>}>
         <Routes>
           <Route element={<AppShell />}>

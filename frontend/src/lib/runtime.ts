@@ -90,9 +90,16 @@ export async function rtStream<E = Record<string, unknown>>(path: string, body: 
   }
 }
 
-/** Hand the current Supabase session to the runtime so background jobs can act as this user. */
-export async function pairRuntime() {
+/**
+ * Pair the runtime with this account. The runtime signs in with the password itself, so it
+ * gets its own Supabase session instead of sharing (and invalidating) the browser's.
+ */
+export async function pairRuntime(password: string) {
   const { data } = await supabase.auth.getSession();
   if (!data.session) throw new Error('Sign in first');
-  return rt('/api/session/bind', { body: { access_token: data.session.access_token, refresh_token: data.session.refresh_token } });
+  return rt('/api/session/bind', { body: { password } });
+}
+
+export async function unpairRuntime() {
+  return rt('/api/session/unpair', { body: {} });
 }

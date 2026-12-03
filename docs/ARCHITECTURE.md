@@ -9,7 +9,7 @@
 | Module | Responsibility |
 |---|---|
 | `server.ts` | Express routes, loopback/Host/CORS guard, pairing-token + JWT auth, rate limit |
-| `session.ts` | Holds the paired user's Supabase session (refresh token in `.aero/session.json`) |
+| `session.ts` | The runtime's own Supabase session for the paired user (separate sign-in, refresh token in `.aero/session.json`) |
 | `claude.ts` | Streaming Messages API tool loop (adaptive thinking, effort, server-side fallback), refusal handling |
 | `tools.ts` | Tools exposed to Claude: MCP tools, workspace read/write/list, `run_command`, `delegate_to_agent` |
 | `agents.ts` | Agent tasks: limits, permissions, pause/resume, delegation, restart recovery |

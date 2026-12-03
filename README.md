@@ -32,7 +32,7 @@ A browser cannot start processes, read your disk or run MCP stdio servers. Every
 
 - listens on **127.0.0.1 only** and rejects non-loopback `Host` headers (DNS-rebinding guard) and unknown CORS origins;
 - requires a **pairing token** (`local-runtime/.aero/runtime-token`) *and* a valid Supabase user JWT on every request;
-- acts as **your own user** in Supabase (a refreshed session you hand it when pairing), so Row Level Security applies — no service-role key exists anywhere in the app;
+- acts as **your own user** in Supabase (its own session, created when you pair it with your password), so Row Level Security applies — no service-role key exists anywhere in the app;
 - confines file, terminal and MCP-stdio working directories to `AERO_WORKSPACE_ROOTS`;
 - holds `ANTHROPIC_API_KEY` and MCP credentials; they never reach the browser or the database.
 
@@ -86,7 +86,7 @@ Fill in the publishable key from **Project Settings → API Keys** in both files
 npm run dev
 ```
 
-Open http://localhost:5173, create an account and sign in. Then pair the runtime once: copy the token printed at runtime start-up (also in `local-runtime/.aero/runtime-token`) into **Settings → Local runtime** and click **Save & pair**. The browser remembers it and re-pairs automatically after that.
+Open http://localhost:5173, create an account and sign in. Then pair the runtime once: copy the token printed at runtime start-up (also in `local-runtime/.aero/runtime-token`) into **Settings → Local runtime**, enter your Aero password and click **Save & pair**. The runtime signs in once with its own session (stored in `local-runtime/.aero/session.json`, the password itself is not stored) and stays paired across restarts.
 
 ### 5. Connect Claude (no API key)
 

@@ -3,7 +3,7 @@ import cors from 'cors';
 import crypto from 'node:crypto';
 import { RUNTIME_TOKEN_HEADER, type StreamEvent } from '@aero/shared';
 import { config, runtimeToken, RUNTIME_ROOT, mcpBridgeTokenFile } from './config.js';
-import { bindSession, boundUserId, boundEmail, db, verifyAccessToken } from './session.js';
+import { bindWithPassword, unbindSession, boundUserId, boundEmail, db, verifyAccessToken } from './session.js';
 import { logActivity } from './activity.js';
 import { activeOperations, cancel, emergencyStop, isHalted, rateLimit, resumeOperations, track, untrack } from './control.js';
 import { runLoop, textOf, type MessageParam } from './claude.js';
@@ -46,7 +46,8 @@ app.get('/api/health', (_req, res) => {
 });
 
 // --- Auth: pairing token + verified Supabase session --------------------------
-const verified = new Map<string, { uid: string; until: number }>();
+const verified = new Map<string, { uid: string; email: string; until: number }>();
+const UNPAIRED_OK = new Set(['/api/session/bind', '/api/session/unpair']);
 async function auth(req: Request, res: Response, next: NextFunction) {
   try {
     const token = req.header(RUNTIME_TOKEN_HEADER);
@@ -57,12 +58,16 @@ async function auth(req: Request, res: Response, next: NextFunction) {
     if (!bearer) return res.status(401).json({ error: 'Missing Supabase session' });
     let entry = verified.get(bearer);
     if (!entry || entry.until < Date.now()) {
-      entry = { uid: await verifyAccessToken(bearer), until: Date.now() + 60_000 };
+      const u = await verifyAccessToken(bearer);
+      entry = { uid: u.id, email: u.email, until: Date.now() + 60_000 };
       verified.set(bearer, entry);
     }
-    if (req.path !== '/api/session/bind' && boundUserId() !== entry.uid) {
-      return res.status(409).json({ error: 'Runtime is not paired with this account', code: 'NOT_PAIRED' });
+    // req.path is relative to the /api mount here, so match on the full URL path.
+    const fullPath = req.originalUrl.split('?')[0];
+    if (!UNPAIRED_OK.has(fullPath) && boundUserId() !== entry.uid) {
+      return res.status(409).json({ error: boundUserId() ? 'Runtime is paired with a different account' : 'Runtime is not paired yet. Enter your password in Settings to pair it.', code: 'NOT_PAIRED' });
     }
+    (req as Request & { email: string }).email = entry.email;
     if (!rateLimit(`api:${entry.uid}`, 600, 60_000)) return res.status(429).json({ error: 'Rate limit exceeded' });
     (req as Request & { uid: string }).uid = entry.uid;
     next();
@@ -86,11 +91,22 @@ function sse(res: Response) {
 
 // --- Session / status ---------------------------------------------------------
 app.post('/api/session/bind', wrap(async (req) => {
-  const { access_token, refresh_token } = req.body ?? {};
-  const uid = await bindSession(String(access_token), String(refresh_token));
+  const uid = (req as Request & { uid: string }).uid;
+  const email = (req as Request & { email: string }).email;
+  if (!rateLimit(`bind:${uid}`, 5, 60_000)) throw new Error('Too many pairing attempts. Wait a minute.');
+  const password = String(req.body?.password ?? '');
+  if (!password) throw new Error('Enter your Aero Auto password to pair this runtime');
+  await bindWithPassword(email, password, uid);
   await logActivity('connection', 'paired', 'Local runtime paired with this account');
   onPaired?.();
   return { ok: true, user_id: uid };
+}));
+app.post('/api/session/unpair', wrap(async (req) => {
+  const uid = (req as Request & { uid: string }).uid;
+  if (boundUserId() && boundUserId() !== uid) throw new Error('Runtime is paired with a different account');
+  await logActivity('connection', 'unpaired', 'Local runtime unpaired');
+  await unbindSession();
+  return { ok: true };
 }));
 
 export let onPaired: (() => void) | null = null;

@@ -9,6 +9,7 @@
 | `ANTHROPIC_API_KEY` | `local-runtime/.env` | browser, database, repository |
 | MCP credentials | `local-runtime/.env`, referenced as `${VAR}` in server config | database (only the placeholder is stored) |
 | Runtime pairing token | `local-runtime/.aero/runtime-token`, browser localStorage | repository |
+| Runtime's Supabase session | `local-runtime/.aero/session.json` (its own refresh token; created by signing in once with your password, which is not stored) | browser, repository |
 | MCP bridge token | `local-runtime/.aero/mcp-token` (read by the bridge process) | browser, repository |
 | Webhook secrets | `workflows.webhook_secret` (RLS: owner only) | — |
 

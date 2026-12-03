@@ -3,7 +3,7 @@ import { Cpu, KeyRound, User, Palette, Link2, CheckCircle2, XCircle, Plug, Copy 
 import { toast } from 'sonner';
 import { MODELS } from '@aero/shared';
 import { supabase } from '@/lib/supabase';
-import { runtimeConfig, pairRuntime } from '@/lib/runtime';
+import { runtimeConfig, pairRuntime, unpairRuntime } from '@/lib/runtime';
 import { useRuntime, refreshRuntime, useSession } from '@/lib/hooks';
 import { errMsg } from '@/lib/utils';
 import { useTheme } from '@/components/layout/AppShell';
@@ -19,6 +19,7 @@ export default function SettingsPage() {
   const [name, setName] = useState('');
   const [model, setModel] = useState<string>(MODELS[0].id);
   const [pw, setPw] = useState('');
+  const [pairPw, setPairPw] = useState('');
 
   useEffect(() => {
     void supabase.from('profiles').select('display_name').single().then(({ data }) => setName(data?.display_name ?? ''));
@@ -28,9 +29,16 @@ export default function SettingsPage() {
   const connect = async () => {
     runtimeConfig.url = url; runtimeConfig.token = token;
     setBusy(true);
-    try { await pairRuntime(); toast.success('Runtime paired with your account'); }
-    catch (e) { toast.error(errMsg(e)); }
+    try {
+      if (pairPw) { await pairRuntime(pairPw); setPairPw(''); toast.success('Runtime paired with your account'); }
+      else toast.success('Runtime settings saved');
+    } catch (e) { toast.error(errMsg(e)); }
     finally { setBusy(false); void refreshRuntime(); }
+  };
+  const unpair = async () => {
+    if (!confirm('Unpair the local runtime? Schedules and webhooks stop running until you pair it again.')) return;
+    try { await unpairRuntime(); toast.success('Runtime unpaired'); } catch (e) { toast.error(errMsg(e)); }
+    finally { void refreshRuntime(); }
   };
   const saveProfile = async () => {
     const uid = session!.user.id;
@@ -55,17 +63,19 @@ export default function SettingsPage() {
           {!runtime.online && (
             <Note>Start it from the repository root:<Code className="mt-2">{'cp local-runtime/.env.example local-runtime/.env   # add ANTHROPIC_API_KEY\nnpm run dev:runtime'}</Code>The pairing token is printed on startup and saved in <code>local-runtime/.aero/runtime-token</code>.</Note>
           )}
-          <div className="grid gap-3 md:grid-cols-[1fr_1fr_auto] md:items-end">
+          <form className="grid gap-3 md:grid-cols-[1fr_1fr_1fr_auto] md:items-end" onSubmit={(e) => { e.preventDefault(); void connect(); }}>
             <Field label="Runtime URL"><Input className="font-mono" value={url} onChange={(e) => setUrl(e.target.value)} /></Field>
-            <Field label="Pairing token"><Input className="font-mono" type="password" value={token} onChange={(e) => setToken(e.target.value)} placeholder="from .aero/runtime-token" /></Field>
-            <Button loading={busy} onClick={connect}><Link2 />Save & pair</Button>
-          </div>
+            <Field label="Pairing token"><Input className="font-mono" type="password" value={token} onChange={(e) => setToken(e.target.value)} placeholder="from .aero/runtime-token" autoComplete="off" /></Field>
+            <Field label="Your Aero password"><Input type="password" value={pairPw} onChange={(e) => setPairPw(e.target.value)} placeholder={runtime.paired && !runtime.authError ? 'already paired' : 'to pair the runtime'} autoComplete="current-password" /></Field>
+            <Button type="submit" loading={busy}><Link2 />Save & pair</Button>
+          </form>
+          <p className="text-xs text-subtle">The runtime signs in with your password once to get its own session, so schedules and webhooks keep running when this tab is closed. The password isn't stored.</p>
           {runtime.authError && <ErrorNote>{runtime.authError}</ErrorNote>}
           {d && (
             <div className="grid gap-2 text-[13px] md:grid-cols-2">
               <div className="flex items-center gap-2"><Check ok={d.anthropic_configured} />Claude API key {d.anthropic_configured ? 'configured' : 'not set (optional — use Connect Claude below)'}</div>
               <div className="flex items-center gap-2"><Check ok={Boolean(d.claude_code)} />Claude Code CLI {d.claude_code ?? 'not found on PATH'}</div>
-              <div className="flex items-center gap-2"><Check ok={Boolean(d.paired_email)} />Paired as {d.paired_email ?? '—'}</div>
+              <div className="flex items-center gap-2"><Check ok={Boolean(d.paired_email)} />Paired as {d.paired_email ?? '—'}{d.paired_email && <Button size="sm" variant="ghost" onClick={unpair}>Unpair</Button>}</div>
               <div className="flex items-center gap-2"><Check ok={!runtime.halted} />{runtime.halted ? 'Halted by emergency stop' : 'Accepting operations'}</div>
               <div className="md:col-span-2"><div className="mb-1 text-xs text-subtle">Workspace roots</div><Code>{d.workspace_roots.join('\n')}</Code></div>
             </div>
