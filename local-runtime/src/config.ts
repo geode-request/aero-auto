@@ -49,3 +49,14 @@ function loadToken(): string {
   return token;
 }
 export const runtimeToken = loadToken();
+
+/** Separate token for the MCP bridge (Claude Desktop / Claude Code). Delete the file to revoke. */
+function loadMcpToken(): string {
+  const file = path.join(dataDir, 'mcp-token');
+  if (fs.existsSync(file)) return fs.readFileSync(file, 'utf8').trim();
+  const token = crypto.randomBytes(24).toString('base64url');
+  fs.writeFileSync(file, token, { mode: 0o600 });
+  return token;
+}
+export const mcpBridgeToken = loadMcpToken();
+export const mcpBridgeTokenFile = path.join(dataDir, 'mcp-token');

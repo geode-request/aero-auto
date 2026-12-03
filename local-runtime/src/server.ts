@@ -2,7 +2,7 @@ import express, { type Request, type Response, type NextFunction } from 'express
 import cors from 'cors';
 import crypto from 'node:crypto';
 import { RUNTIME_TOKEN_HEADER, type StreamEvent } from '@aero/shared';
-import { config, runtimeToken } from './config.js';
+import { config, runtimeToken, RUNTIME_ROOT, mcpBridgeTokenFile } from './config.js';
 import { bindSession, boundUserId, boundEmail, db, verifyAccessToken } from './session.js';
 import { logActivity } from './activity.js';
 import { activeOperations, cancel, emergencyStop, isHalted, rateLimit, resumeOperations, track, untrack } from './control.js';
@@ -16,6 +16,8 @@ import { execCommand, killCommand, classifyCommand } from './terminal.js';
 import { claudeCodeVersion, runClaudeCode } from './claudecode.js';
 import { createCustom, listCustom, saveTools } from './custommcp.js';
 import { runScheduleNow, upcoming, type ScheduleRow } from './scheduler.js';
+import { bridge } from './bridge.js';
+import path from 'node:path';
 
 export const app = express();
 app.disable('x-powered-by');
@@ -28,6 +30,9 @@ app.use((req, res, next) => {
 });
 app.use(cors({ origin: config.allowedOrigins, credentials: false }));
 app.use(express.json({ limit: '25mb' }));
+
+// MCP bridge for Claude Desktop / Claude Code (own token; see bridge.ts)
+app.use('/bridge', bridge);
 
 app.get('/api/health', (_req, res) => {
   res.json({ ok: true, name: 'aero-auto-runtime', version: config.version, paired: Boolean(boundUserId()), halted: isHalted() });
@@ -94,6 +99,11 @@ app.get('/api/status', wrap(async () => ({
   active_operations: activeOperations(),
   halted: isHalted(),
   platform: process.platform,
+  mcp_bridge: {
+    command: process.execPath,
+    args: [`--env-file-if-exists=${path.join(RUNTIME_ROOT, '.env')}`, path.join(RUNTIME_ROOT, 'dist', 'mcp-bridge.js')],
+    token_file: mcpBridgeTokenFile,
+  },
 })));
 
 app.post('/api/emergency-stop', wrap(async () => {

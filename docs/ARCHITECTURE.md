@@ -13,7 +13,9 @@
 | `claude.ts` | Streaming Messages API tool loop (adaptive thinking, effort, server-side fallback), refusal handling |
 | `tools.ts` | Tools exposed to Claude: MCP tools, workspace read/write/list, `run_command`, `delegate_to_agent` |
 | `agents.ts` | Agent tasks: limits, permissions, pause/resume, delegation, restart recovery |
-| `claudecode.ts` | Claude Code CLI integration (`claude -p --output-format stream-json`) |
+| `claudecode.ts` | Claude Code CLI integration (Command Center mode; AI-node fallback when no API key) |
+| `bridge.ts` | `/bridge` API used by the MCP bridge (own token, paired user, approvals enforced) |
+| `mcp-bridge.ts` | Stdio MCP server for Claude Desktop / Claude Code; forwards to `/bridge`, holds no credentials |
 | `mcp.ts` | MCP clients (stdio, Streamable HTTP), tool discovery, calls, resources, logs |
 | `custommcp.ts` | Generates custom MCP servers into `mcp-servers/custom/` |
 | `workflows.ts` | Workflow engine (see below) |

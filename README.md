@@ -1,6 +1,6 @@
 # Aero Auto
 
-An AI operating system and automation platform: Claude-powered agents, a visual workflow engine, schedules, MCP tool integration, local files and a controlled terminal — with approvals, an audit log and an emergency stop on every action that touches your machine.
+An AI operating system and automation platform: Claude-powered agents (use your Claude plan over MCP — no API key needed), a visual workflow engine, schedules, MCP tool integration, local files and a controlled terminal — with approvals, an audit log and an emergency stop on every action that touches your machine.
 
 ```
 ┌────────────────────────┐   Supabase JS (publishable key, RLS)   ┌───────────────────────────┐
@@ -38,7 +38,7 @@ A browser cannot start processes, read your disk or run MCP stdio servers. Every
 
 ## Setup
 
-Requirements: Node.js 20+ (22 recommended), a Supabase project, an Anthropic API key. Optional: the Supabase CLI, the Claude Code CLI (`claude`).
+Requirements: Node.js 20+ (22 recommended), a Supabase project, and Claude Desktop or Claude Code. Optional: an Anthropic API key, the Supabase CLI.
 
 ### 1. Install
 
@@ -68,12 +68,12 @@ Copy-Item local-runtime/.env.example local-runtime/.env
 Copy-Item frontend/.env.example frontend/.env.local
 ```
 
-Fill in the publishable key from **Project Settings → API Keys** in both files, and `ANTHROPIC_API_KEY` in `local-runtime/.env`. These files are git-ignored. Never put a service-role or secret key in either.
+Fill in the publishable key from **Project Settings → API Keys** in both files. `ANTHROPIC_API_KEY` is optional (see *Connect Claude* below). These files are git-ignored. Never put a service-role or secret key in either.
 
 | Variable | File | Notes |
 |---|---|---|
 | `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY` | runtime | publishable key only |
-| `ANTHROPIC_API_KEY` | runtime | required for chat, agents and AI workflow nodes |
+| `ANTHROPIC_API_KEY` | runtime | optional: enables the in-app chat, agent runs and AI nodes through the API |
 | `AERO_WORKSPACE_ROOTS` | runtime | `;`-separated folders the runtime may touch. Default `local-runtime/.aero/workspace` |
 | `AERO_PORT`, `AERO_ALLOWED_ORIGINS` | runtime | defaults `4317`, `http://localhost:5173,http://127.0.0.1:5173` |
 | `AERO_CLAUDE_CODE_COMMAND` | runtime | default `claude` |
@@ -88,14 +88,31 @@ npm run dev
 
 Open http://localhost:5173, create an account and sign in. Then pair the runtime once: copy the token printed at runtime start-up (also in `local-runtime/.aero/runtime-token`) into **Settings → Local runtime** and click **Save & pair**. The browser remembers it and re-pairs automatically after that.
 
-### 5. MCP servers
+### 5. Connect Claude (no API key)
+
+Aero Auto ships an MCP server, `local-runtime/dist/mcp-bridge.js`, so Claude Desktop or Claude Code (signed in with your Claude plan) can drive it:
+
+```powershell
+npm run build
+```
+
+Then open **Settings → Connect Claude** in the app: it shows the exact config for this computer.
+
+- **Claude Desktop**: Settings → Developer → Edit Config, merge the shown `aero-auto` entry into `mcpServers`, restart Claude.
+- **Claude Code**: run the shown `claude mcp add --scope user aero-auto -- …` command.
+
+Claude then gets tools to list/create/run workflows, check runs, create schedules, read agents (and act as one), read/write workspace files, run commands and call your connected MCP tools. Writes, commands and gated MCP tools create an approval in the Aero app; the call returns a `job_id` and Claude follows it with `check_job` after you approve. Claude can't approve anything itself. The local runtime must be running and paired.
+
+Without an API key, the in-app chat and **Run agent** buttons are unavailable, and AI workflow nodes run through the Claude Code CLI if it is installed and signed in (`npm i -g @anthropic-ai/claude-code`, then `claude`). Workflows without AI nodes work either way.
+
+### 6. MCP servers
 
 - **MCP Hub → Add bundled server** registers `mcp-servers/aero-tools` (stdio).
 - Add any stdio server (`command` + `args`, e.g. `npx -y @modelcontextprotocol/server-filesystem <folder>`) or a remote **Streamable HTTP** URL with headers. Use `${VAR}` in env/header values to reference variables from `local-runtime/.env` so secrets stay out of the database.
 - **Create server** generates a custom server from tool definitions into `mcp-servers/custom/<slug>`.
 - Discovered tools are listed in **Connected Tools**. Tools that don't declare `readOnlyHint` require approval by default; you can change this per tool.
 
-### 6. Claude Code
+### 7. Claude Code mode
 
 If `claude` is on your PATH, Command Center offers a **Claude Code** mode that runs `claude -p --output-format stream-json` inside a workspace root and streams its events. It uses Claude Code's own authentication.
 
@@ -111,17 +128,13 @@ If `claude` is on your PATH, Command Center offers a **Claude Code** mode that r
 
 CI (`.github/workflows/ci.yml`) runs install, typecheck, lint, tests and build on every push to `main` and every pull request.
 
-## Publishing the repository to GitHub
+## Repository
 
-The repository is initialised locally on branch `feat/initial-platform`; nothing has been pushed. To publish:
+Hosted at https://github.com/geode-request/aero-auto. Work happens on feature branches and lands in `main` through pull requests, where CI must pass.
 
 ```powershell
-gh repo create aero-auto --private --source . --remote origin
-git push -u origin feat/initial-platform
-gh pr create --base main --fill
+git clone https://github.com/geode-request/aero-auto.git
 ```
-
-(Without `gh`: create an empty repository on github.com, then `git remote add origin <url>` and push.) If `main` doesn't exist on the remote yet, push it first with `git push origin main`.
 
 ## Production deployment
 

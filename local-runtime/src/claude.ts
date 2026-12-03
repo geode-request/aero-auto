@@ -5,11 +5,15 @@ import Anthropic from '@anthropic-ai/sdk';
 import type { StreamEvent, Effort } from '@aero/shared';
 import { DEFAULT_MODEL } from '@aero/shared';
 import { throwIfAborted } from './control.js';
+import { config } from './config.js';
+import { claudeCodeVersion, claudeCodeComplete } from './claudecode.js';
 
 let client: Anthropic | null = null;
+export const NO_MODEL_MESSAGE = 'No Claude model is available to the runtime. Either use Aero from Claude Desktop / Claude Code through MCP (Settings → Connect Claude), install and sign in to Claude Code for AI workflow nodes, or set ANTHROPIC_API_KEY in local-runtime/.env.';
+
 export function anthropic(): Anthropic {
   if (!process.env.ANTHROPIC_API_KEY && !process.env.ANTHROPIC_AUTH_TOKEN) {
-    throw new Error('ANTHROPIC_API_KEY is not set in local-runtime/.env');
+    throw new Error(NO_MODEL_MESSAGE);
   }
   client ??= new Anthropic();
   return client;
@@ -153,7 +157,13 @@ export async function runLoop(o: LoopOptions): Promise<LoopResult> {
 }
 
 /** One-shot completion used by workflow AI nodes. */
-export async function complete(prompt: string, opts: { system?: string; model?: string; effort?: Effort; signal: AbortSignal; maxTokens?: number }) {
+export async function complete(prompt: string, opts: { system?: string; model?: string; effort?: Effort; signal: AbortSignal; maxTokens?: number }): Promise<LoopResult> {
+  if (!config.anthropicConfigured) {
+    // No API key: fall back to the Claude Code CLI (signed in with the user's Claude plan).
+    if (!(await claudeCodeVersion())) throw new Error(NO_MODEL_MESSAGE);
+    const text = await claudeCodeComplete(prompt, opts);
+    return { text, stop_reason: 'end_turn', usage: { input_tokens: 0, output_tokens: 0 }, turns: 1 };
+  }
   const res = await runLoop({
     model: opts.model, system: opts.system, effort: opts.effort ?? 'low', maxTurns: 1, maxTokens: opts.maxTokens ?? 16000,
     messages: [{ role: 'user', content: prompt }], signal: opts.signal, emit: () => {},

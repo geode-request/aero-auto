@@ -9,6 +9,7 @@
 | `ANTHROPIC_API_KEY` | `local-runtime/.env` | browser, database, repository |
 | MCP credentials | `local-runtime/.env`, referenced as `${VAR}` in server config | database (only the placeholder is stored) |
 | Runtime pairing token | `local-runtime/.aero/runtime-token`, browser localStorage | repository |
+| MCP bridge token | `local-runtime/.aero/mcp-token` (read by the bridge process) | browser, repository |
 | Webhook secrets | `workflows.webhook_secret` (RLS: owner only) | — |
 
 `.env`, `.env.*` (except `.env.example`) and `local-runtime/.aero/` are git-ignored.
@@ -18,6 +19,7 @@
 - Binds to `127.0.0.1`; requests with a non-loopback `Host` header are rejected (stops DNS rebinding).
 - CORS allows only configured origins.
 - Every route except `/api/health` requires the pairing token **and** a Supabase access token for the paired user.
+- `/bridge` (MCP bridge) needs its own token, refuses any request carrying a browser `Origin`, and works only while the runtime is paired. Approvals it triggers can only be decided in the app. Delete `.aero/mcp-token` and restart to revoke.
 - There is no remote shell: the terminal endpoint is only reachable through the loopback-bound, authenticated API.
 - Rate limits: 600 API requests/min per user and 30 chat turns/min; webhooks are capped at 30 runs/min per workflow.
 

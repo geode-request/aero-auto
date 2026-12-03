@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Cpu, KeyRound, User, Palette, Link2, CheckCircle2, XCircle } from 'lucide-react';
+import { Cpu, KeyRound, User, Palette, Link2, CheckCircle2, XCircle, Plug, Copy } from 'lucide-react';
 import { toast } from 'sonner';
 import { MODELS } from '@aero/shared';
 import { supabase } from '@/lib/supabase';
@@ -63,7 +63,7 @@ export default function SettingsPage() {
           {runtime.authError && <ErrorNote>{runtime.authError}</ErrorNote>}
           {d && (
             <div className="grid gap-2 text-[13px] md:grid-cols-2">
-              <div className="flex items-center gap-2"><Check ok={d.anthropic_configured} />Claude API key {d.anthropic_configured ? 'configured' : 'missing — set ANTHROPIC_API_KEY in local-runtime/.env'}</div>
+              <div className="flex items-center gap-2"><Check ok={d.anthropic_configured} />Claude API key {d.anthropic_configured ? 'configured' : 'not set (optional — use Connect Claude below)'}</div>
               <div className="flex items-center gap-2"><Check ok={Boolean(d.claude_code)} />Claude Code CLI {d.claude_code ?? 'not found on PATH'}</div>
               <div className="flex items-center gap-2"><Check ok={Boolean(d.paired_email)} />Paired as {d.paired_email ?? '—'}</div>
               <div className="flex items-center gap-2"><Check ok={!runtime.halted} />{runtime.halted ? 'Halted by emergency stop' : 'Accepting operations'}</div>
@@ -72,6 +72,7 @@ export default function SettingsPage() {
           )}
         </div>
       </Card>
+      <ConnectClaude bridge={d?.mcp_bridge} />
       <Card>
         <CardHeader title="Profile & preferences" icon={User} />
         <div className="grid gap-3 p-4 md:grid-cols-2">
@@ -91,5 +92,31 @@ export default function SettingsPage() {
         </div>
       </Card>
     </div>
+  );
+}
+
+function ConnectClaude({ bridge }: { bridge?: { command: string; args: string[]; token_file: string } }) {
+  const desktop = bridge ? JSON.stringify({ mcpServers: { 'aero-auto': { command: bridge.command, args: bridge.args } } }, null, 2) : '';
+  const quote = (s: string) => (/[\s"]/.test(s) ? `"${s.replace(/"/g, '\\"')}"` : s);
+  const code = bridge ? `claude mcp add --scope user aero-auto -- ${[bridge.command, ...bridge.args].map(quote).join(' ')}` : '';
+  const copy = (t: string) => navigator.clipboard.writeText(t).then(() => toast.success('Copied'));
+  return (
+    <Card>
+      <CardHeader title="Connect Claude (no API key)" description="Use Aero Auto from Claude Desktop or Claude Code with your Claude plan, through MCP." icon={Plug} />
+      <div className="space-y-3 p-4 text-[13px]">
+        {!bridge ? <Note>Start and pair the local runtime first; the exact command for this computer appears here.</Note> : (<>
+          <p>Build once with <code>npm run build</code>, then add the <b>aero-auto</b> MCP server:</p>
+          <div>
+            <div className="mb-1 flex items-center justify-between text-xs text-subtle">Claude Desktop — Settings → Developer → Edit Config (<code>claude_desktop_config.json</code>), merge into <code>mcpServers</code>, restart Claude<Button size="sm" variant="ghost" onClick={() => copy(desktop)}><Copy />Copy</Button></div>
+            <Code>{desktop}</Code>
+          </div>
+          <div>
+            <div className="mb-1 flex items-center justify-between text-xs text-subtle">Claude Code<Button size="sm" variant="ghost" onClick={() => copy(code)}><Copy />Copy</Button></div>
+            <Code className="whitespace-pre-wrap break-all">{code}</Code>
+          </div>
+          <Note>Claude gets tools to run and create workflows, schedule them, read and write workspace files, run commands and call your connected MCP tools. Writes, commands and gated tools still wait for your approval here. The bridge token lives in <code>{bridge.token_file}</code>; delete that file and restart the runtime to revoke access.</Note>
+        </>)}
+      </div>
+    </Card>
   );
 }

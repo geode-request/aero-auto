@@ -96,6 +96,7 @@ export interface RuntimeStatus {
   details?: {
     anthropic_configured: boolean; claude_code: string | null; workspace_roots: string[];
     mcp_connected: string[]; active_operations: { id: string; label: string }[]; paired_email?: string; platform: string;
+    mcp_bridge?: { command: string; args: string[]; token_file: string };
   };
   authError?: string;
 }

@@ -68,3 +68,35 @@ export async function runClaudeCode(id: string, prompt: string, cwd: string | un
     });
   });
 }
+
+/**
+ * One-shot completion through the Claude Code CLI, used for AI workflow nodes when no
+ * ANTHROPIC_API_KEY is set. Uses Claude Code's own sign-in (your Claude plan). Runs with
+ * tools disabled in the default workspace root.
+ */
+export async function claudeCodeComplete(prompt: string, opts: { system?: string; model?: string; signal: AbortSignal }): Promise<string> {
+  const args = ['-p', '--output-format', 'json', '--max-turns', '1', '--disallowedTools', 'Bash,Edit,Write,NotebookEdit,WebFetch,WebSearch'];
+  if (opts.model) args.push('--model', opts.model);
+  const child = spawn(config.claudeCodeCommand, args, { cwd: config.workspaceRoots[0], shell: process.platform === 'win32', windowsHide: true });
+  child.stdin.write(opts.system ? `${opts.system}\n\n${prompt}` : prompt);
+  child.stdin.end();
+  const onAbort = () => child.kill();
+  opts.signal.addEventListener('abort', onAbort, { once: true });
+  let out = ''; let err = '';
+  child.stdout.on('data', (d: Buffer) => { out += d.toString(); });
+  child.stderr.on('data', (d: Buffer) => { err += d.toString(); });
+  return new Promise<string>((resolve, reject) => {
+    child.on('error', (e) => reject(new Error(`Could not start Claude Code: ${e.message}`)));
+    child.on('close', (code) => {
+      opts.signal.removeEventListener('abort', onAbort);
+      if (opts.signal.aborted) return reject(new Error('Cancelled'));
+      try {
+        const r = JSON.parse(out) as { result?: string; is_error?: boolean };
+        if (r.is_error) return reject(new Error(r.result || 'Claude Code reported an error'));
+        resolve(r.result ?? '');
+      } catch {
+        reject(new Error(err.trim() || `Claude Code exited with code ${code}`));
+      }
+    });
+  });
+}
