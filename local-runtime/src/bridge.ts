@@ -33,6 +33,17 @@ bridge.use((req: Request, res: Response, next: NextFunction) => {
 interface ToolDef { name: string; description: string; input_schema: RuntimeTool['input_schema']; run: (i: Record<string, unknown>, signal: AbortSignal) => Promise<string> }
 const obj = (properties: Record<string, unknown>, required: string[] = []): RuntimeTool['input_schema'] => ({ type: 'object', properties, required });
 const j = (v: unknown) => JSON.stringify(v, null, 1);
+/** Unwrap a Supabase result, turning query errors into tool errors instead of null. */
+async function rows<T>(q: PromiseLike<{ data: T; error: { message: string } | null }>): Promise<T> {
+  const { data, error } = await q;
+  if (error) throw new Error(error.message);
+  return data;
+}
+async function count(q: PromiseLike<{ count: number | null; error: { message: string } | null }>): Promise<number> {
+  const { count: n, error } = await q;
+  if (error) throw new Error(error.message);
+  return n ?? 0;
+}
 const clip = (s: string, n = 4000) => (s.length > n ? `${s.slice(0, n)}… [truncated]` : s);
 
 const platformTools: ToolDef[] = [
@@ -41,25 +52,25 @@ const platformTools: ToolDef[] = [
     input_schema: obj({}),
     run: async () => {
       const [tasks, runs, approvals] = await Promise.all([
-        db().from('tasks').select('id', { count: 'exact', head: true }).in('status', ['running', 'waiting_approval']),
-        db().from('workflow_runs').select('id', { count: 'exact', head: true }).in('status', ['running', 'waiting_approval', 'queued', 'paused']),
-        db().from('approvals').select('id', { count: 'exact', head: true }).eq('status', 'pending'),
+        count(db().from('tasks').select('id', { count: 'exact', head: true }).in('status', ['running', 'waiting_approval'])),
+        count(db().from('workflow_runs').select('id', { count: 'exact', head: true }).in('status', ['running', 'waiting_approval', 'queued', 'paused'])),
+        count(db().from('approvals').select('id', { count: 'exact', head: true }).eq('status', 'pending')),
       ]);
-      return j({ halted: isHalted(), workspace_roots: config.workspaceRoots, running_tasks: tasks.count, active_workflow_runs: runs.count, pending_approvals: approvals.count });
+      return j({ halted: isHalted(), workspace_roots: config.workspaceRoots, running_tasks: tasks, active_workflow_runs: runs, pending_approvals: approvals });
     },
   },
   {
     name: 'list_workflows', description: 'List workflows with id, name, description, enabled flag and node types.',
     input_schema: obj({}),
     run: async () => {
-      const { data } = await db().from('workflows').select('id, name, description, enabled, definition, updated_at').order('updated_at', { ascending: false });
-      return j((data ?? []).map((w) => ({ id: w.id, name: w.name, description: w.description, enabled: w.enabled, nodes: (w.definition as WorkflowDefinition).nodes.map((n) => `${n.id}:${n.data.type}`) })));
+      const data = await rows(db().from('workflows').select('id, name, description, enabled, definition, updated_at').order('updated_at', { ascending: false }));
+      return j(data.map((w) => ({ id: w.id, name: w.name, description: w.description, enabled: w.enabled, nodes: (w.definition as WorkflowDefinition).nodes.map((n) => `${n.id}:${n.data.type}`) })));
     },
   },
   {
     name: 'get_workflow', description: 'Get one workflow including its full node/edge definition.',
     input_schema: obj({ workflow_id: { type: 'string' } }, ['workflow_id']),
-    run: async (i) => j((await db().from('workflows').select('id, name, description, enabled, definition').eq('id', String(i.workflow_id)).single()).data),
+    run: async (i) => j(await rows(db().from('workflows').select('id, name, description, enabled, definition').eq('id', String(i.workflow_id)).single())),
   },
   {
     name: 'create_workflow',
@@ -86,9 +97,9 @@ const platformTools: ToolDef[] = [
     input_schema: obj({ run_id: { type: 'string' } }, ['run_id']),
     run: async (i) => {
       const id = String(i.run_id);
-      const [{ data: run }, { data: steps }] = await Promise.all([
-        db().from('workflow_runs').select('id, status, trigger, output, error, created_at, finished_at').eq('id', id).single(),
-        db().from('workflow_run_steps').select('node_id, status, attempts, output, error').eq('run_id', id),
+      const [run, steps] = await Promise.all([
+        rows(db().from('workflow_runs').select('id, status, trigger, output, error, created_at, finished_at').eq('id', id).single()),
+        rows(db().from('workflow_run_steps').select('node_id, status, attempt, output, error').eq('run_id', id)),
       ]);
       return clip(j({ run, steps }), 12000);
     },
@@ -96,12 +107,12 @@ const platformTools: ToolDef[] = [
   {
     name: 'list_agents', description: 'List configured agents (name, role, description). Use get_agent for full instructions.',
     input_schema: obj({}),
-    run: async () => j((await db().from('agents').select('id, name, role, description, status').order('name')).data),
+    run: async () => j(await rows(db().from('agents').select('id, name, role, description, status').order('name'))),
   },
   {
     name: 'get_agent', description: "Get an agent's full configuration, including its system prompt, so you can act as that agent using the other Aero tools.",
     input_schema: obj({ agent_id: { type: 'string' } }, ['agent_id']),
-    run: async (i) => j((await db().from('agents').select('id, name, role, description, system_prompt, allowed_tools, permissions').eq('id', String(i.agent_id)).single()).data),
+    run: async (i) => j(await rows(db().from('agents').select('id, name, role, description, system_prompt, allowed_tools, permissions').eq('id', String(i.agent_id)).single())),
   },
   {
     name: 'list_tasks', description: 'List recent tasks (agents, workflows, terminal, chat) optionally filtered by status.',
@@ -109,7 +120,7 @@ const platformTools: ToolDef[] = [
     run: async (i) => {
       let q = db().from('tasks').select('id, name, kind, status, error, created_at, finished_at').order('created_at', { ascending: false }).limit(Math.min(Number(i.limit ?? 20), 100));
       if (i.status) q = q.eq('status', String(i.status));
-      return j((await q).data);
+      return j(await rows(q));
     },
   },
   {
@@ -127,7 +138,7 @@ const platformTools: ToolDef[] = [
   {
     name: 'list_pending_approvals', description: 'Approval requests waiting for the user. Only the user can approve them, in the Aero app.',
     input_schema: obj({}),
-    run: async () => j((await db().from('approvals').select('id, kind, title, created_at, expires_at').eq('status', 'pending').order('created_at')).data),
+    run: async () => j(await rows(db().from('approvals').select('id, kind, title, created_at, expires_at').eq('status', 'pending').order('created_at'))),
   },
   {
     name: 'recent_activity', description: 'Recent entries from the Aero audit log.',
@@ -135,7 +146,7 @@ const platformTools: ToolDef[] = [
     run: async (i) => {
       let q = db().from('activity_log').select('category, event, level, message, created_at').order('created_at', { ascending: false }).limit(Math.min(Number(i.limit ?? 30), 200));
       if (i.category) q = q.eq('category', String(i.category));
-      return j((await q).data);
+      return j(await rows(q));
     },
   },
 ];
