@@ -182,7 +182,7 @@ export default function CommandCenter() {
 
         <div ref={scroller} className="flex-1 overflow-y-auto">
           <div className="mx-auto max-w-3xl px-4 py-6">
-            {!runtimeReady && <Note className="mb-4">The local runtime is {runtime.online ? 'not paired' : 'offline'}. Conversations are saved in Supabase, but Claude runs through the runtime. Set it up in <a className="text-accent" href="/settings">Settings</a>.</Note>}
+            {!runtimeReady && <Note className="mb-4">The local runtime is {runtime.online ? 'not paired' : 'offline'}. Conversations are saved in Supabase, but Claude runs through the runtime. Set it up in <a className="text-accent" href={`${import.meta.env.BASE_URL}settings`}>Settings</a>.</Note>}
             {messages.length === 0 && !live && (
               <Empty icon={Bot} title="Start a conversation" description={mode === 'code' ? 'Claude Code runs the locally installed `claude` CLI in headless mode inside your workspace. Tools that need permission are denied in this mode.' : 'Messages stream from Claude through your local runtime. Connected MCP tools and workspace tools are available; anything that changes files or runs commands waits for your approval.'} />
             )}

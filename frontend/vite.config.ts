@@ -6,5 +6,7 @@ import path from 'node:path';
 export default defineConfig({
   plugins: [react(), tailwindcss()],
   resolve: { alias: { '@': path.resolve(__dirname, 'src') } },
+  // GitHub Pages serves the site from /<repo>/; the deploy workflow sets VITE_BASE.
+  base: process.env.VITE_BASE ?? '/',
   server: { port: 5173, strictPort: true },
 });

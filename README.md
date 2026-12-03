@@ -138,7 +138,8 @@ git clone https://github.com/geode-request/aero-auto.git
 
 ## Production deployment
 
-- **Frontend**: `npm run build -w frontend` produces static files in `frontend/dist` for any static host (Vercel, Netlify, Cloudflare Pages). Set the `VITE_*` variables there, and add the deployed origin to Supabase Auth redirect URLs.
+- **Website (GitHub Pages)**: `.github/workflows/pages.yml` builds the frontend and publishes it to https://geode-request.github.io/aero-auto/ on every push to `main`. One-time setup: repo **Settings → Pages → Source: GitHub Actions**; in Supabase **Authentication → URL configuration** add that URL to the redirect URLs; and keep `https://geode-request.github.io` in `AERO_ALLOWED_ORIGINS` so the hosted site can reach your local runtime (Chrome may ask to allow access to devices on your local network).
+- **Frontend elsewhere**: `npm run build -w frontend` produces static files in `frontend/dist` for any static host (Vercel, Netlify, Cloudflare Pages). Set the `VITE_*` variables there, and add the deployed origin to Supabase Auth redirect URLs.
 - **Runtime**: it is deliberately a per-user process on the machine it controls. To use a hosted frontend with it, add that origin to `AERO_ALLOWED_ORIGINS`. Do not expose the runtime on a public interface; it is designed for loopback.
 - **Database**: apply changes only through new files in `supabase/migrations` and `supabase db push`.
 

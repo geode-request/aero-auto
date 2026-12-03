@@ -28,6 +28,13 @@ app.use((req, res, next) => {
   if (!['127.0.0.1', 'localhost', '[::1]'].includes(host)) return res.status(403).json({ error: 'Forbidden host' });
   next();
 });
+// Chrome asks before a public site (e.g. GitHub Pages) may call a loopback address.
+app.use((req, res, next) => {
+  if (req.headers['access-control-request-private-network'] && config.allowedOrigins.includes(String(req.headers.origin))) {
+    res.setHeader('Access-Control-Allow-Private-Network', 'true');
+  }
+  next();
+});
 app.use(cors({ origin: config.allowedOrigins, credentials: false }));
 app.use(express.json({ limit: '25mb' }));
 

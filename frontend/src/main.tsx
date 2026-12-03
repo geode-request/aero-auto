@@ -82,7 +82,7 @@ function App() {
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <BrowserRouter>
+    <BrowserRouter basename={import.meta.env.BASE_URL.replace(/\/$/, '')}>
       <App />
       <Toaster theme="system" position="bottom-right" toastOptions={{ className: '!bg-elev !border-border !text-fg' }} />
     </BrowserRouter>
