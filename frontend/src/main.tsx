@@ -27,6 +27,7 @@ const Terminal = lazy(() => import('@/pages/Terminal'));
 const ActivityCenter = lazy(() => import('@/pages/ActivityCenter'));
 const Permissions = lazy(() => import('@/pages/Permissions'));
 const SettingsPage = lazy(() => import('@/pages/Settings'));
+const Setup = lazy(() => import('@/pages/Setup'));
 
 function App() {
   useTheme();
@@ -61,6 +62,7 @@ function App() {
             <Route path="activity" element={<ActivityCenter />} />
             <Route path="permissions" element={<Permissions />} />
             <Route path="settings" element={<SettingsPage />} />
+            <Route path="setup" element={<Setup />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Route>
         </Routes>

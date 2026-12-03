@@ -4,12 +4,13 @@ import * as Dropdown from '@radix-ui/react-dropdown-menu';
 import {
   LayoutDashboard, Terminal as TerminalIcon, Bot, Activity, MessagesSquare, Workflow, CalendarClock, History,
   Plug, Wrench, Server, FolderKanban, Files, SquareTerminal, Radio, ShieldCheck, Settings, OctagonX, Bell,
-  Menu, Sun, Moon, LogOut, Play, ShieldAlert, Check, X, ChevronsLeft,
+  Menu, Sun, Moon, LogOut, Play, ShieldAlert, Check, X, ChevronsLeft, ChevronDown, ListChecks, CircleCheck,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { supabase } from '@/lib/supabase';
 import { rt } from '@/lib/runtime';
 import { useRuntime, useTable, refreshRuntime } from '@/lib/hooks';
+import { useSetupSteps } from '@/lib/setup';
 import { cn, timeAgo, errMsg } from '@/lib/utils';
 import { Button, Dialog, Badge, Code } from '@/components/ui';
 
@@ -59,10 +60,54 @@ export function useTheme() {
 function Logo({ compact }: { compact?: boolean }) {
   return (
     <div className="flex items-center gap-2">
-      <div className="grid size-7 place-items-center rounded-md border border-border-strong bg-sunken">
-        <svg viewBox="0 0 32 32" className="size-4"><path d="M9 23 16 8l7 15m-11.5-5h9" stroke="var(--accent)" strokeWidth="3" fill="none" strokeLinecap="round" strokeLinejoin="round" /></svg>
-      </div>
+      <img src={`${import.meta.env.BASE_URL}logo.png`} alt="Aero Auto" className="size-8 shrink-0" />
       {!compact && <div className="text-[13px] font-semibold tracking-[0.14em]">AERO <span className="text-muted">AUTO</span></div>}
+    </div>
+  );
+}
+
+/** Setup checklist pinned at the top of the sidebar. */
+function SetupCard({ collapsed, onNavigate }: { collapsed: boolean; onNavigate?: () => void }) {
+  const { steps, completed, total, next } = useSetupSteps();
+  const nav = useNavigate();
+  const [open, setOpen] = useState(() => { try { return localStorage.getItem('aero.setup.open') !== '0'; } catch { return true; } });
+  const toggle = () => { setOpen(!open); try { localStorage.setItem('aero.setup.open', open ? '0' : '1'); } catch { /* ignore */ } };
+  const go = (hash = '') => { nav(`/setup${hash}`); onNavigate?.(); };
+  const pct = (completed / total) * 100;
+  const allDone = completed === total;
+
+  if (collapsed) {
+    return (
+      <button onClick={() => go()} title={`Setup: ${completed}/${total} done`} className="relative mx-auto mt-2 grid size-8 place-items-center rounded-md text-subtle hover:bg-sunken hover:text-fg">
+        <ListChecks className="size-4" />
+        {!allDone && <span className="absolute -right-0.5 -top-0.5 grid size-4 place-items-center rounded-full bg-accent text-[9px] font-semibold text-white">{total - completed}</span>}
+      </button>
+    );
+  }
+  return (
+    <div className="mx-2 mt-3 rounded-lg border border-border bg-sunken/60">
+      <button onClick={toggle} className="flex w-full items-center gap-2 px-2.5 pt-2 text-left">
+        <ListChecks className="size-3.5 text-accent" />
+        <span className="text-[12px] font-semibold">{allDone ? 'Setup complete' : 'Setup guide'}</span>
+        <span className="ml-auto text-[11px] tabular-nums text-subtle">{completed}/{total}</span>
+        <ChevronDown className={cn('size-3.5 text-subtle transition-transform', !open && '-rotate-90')} />
+      </button>
+      <div className="mx-2.5 my-2 h-1 overflow-hidden rounded-full bg-border"><div className="h-full rounded-full bg-accent transition-all" style={{ width: `${pct}%` }} /></div>
+      {open && (
+        <div className="px-1 pb-1.5">
+          {steps.map((s, i) => (
+            <button key={s.id} onClick={() => go(`#${s.id}`)}
+              className={cn('flex w-full items-center gap-2 rounded-md px-1.5 py-1 text-left text-[12px] hover:bg-elev', s === next ? 'text-fg' : 'text-muted')}>
+              {s.done ? <CircleCheck className="size-3.5 shrink-0 text-success" />
+                : <span className={cn('grid size-3.5 shrink-0 place-items-center rounded-full border text-[8px] font-semibold', s === next ? 'border-accent text-accent' : 'border-border-strong text-subtle')}>{i + 1}</span>}
+              <span className={cn('truncate', s.done && 'line-through decoration-subtle/60')}>{s.title}</span>
+            </button>
+          ))}
+          <button onClick={() => go(next ? `#${next.id}` : '')} className="mt-1 w-full rounded-md bg-accent px-2 py-1 text-[12px] font-medium text-white hover:opacity-90">
+            {next ? `Next: ${next.title}` : 'View setup guide'}
+          </button>
+        </div>
+      )}
     </div>
   );
 }
@@ -239,6 +284,7 @@ export function AppShell() {
           {!collapsed && <Button variant="ghost" size="icon-sm" onClick={() => setCollapsed(true)} aria-label="Collapse sidebar"><ChevronsLeft /></Button>}
         </div>
         {collapsed && <Button variant="ghost" size="icon-sm" className="mx-auto mt-2" onClick={() => setCollapsed(false)} aria-label="Expand sidebar"><Menu /></Button>}
+        <SetupCard collapsed={collapsed} />
         <Sidebar collapsed={collapsed} />
       </aside>
       {mobile && (
@@ -246,6 +292,7 @@ export function AppShell() {
           <div className="absolute inset-0 bg-black/50" />
           <aside className="absolute inset-y-0 left-0 flex w-64 flex-col border-r border-border bg-elev" onClick={(e) => e.stopPropagation()}>
             <div className="flex h-12 items-center border-b border-border px-3"><Logo /></div>
+            <SetupCard collapsed={false} onNavigate={() => setMobile(false)} />
             <Sidebar collapsed={false} onNavigate={() => setMobile(false)} />
           </aside>
         </div>

@@ -48,9 +48,7 @@ export default function AuthPage() {
     <div className="grid h-full place-items-center bg-bg p-4">
       <div className="w-full max-w-[360px] animate-in">
         <div className="mb-8 flex items-center justify-center gap-2.5">
-          <div className="grid size-9 place-items-center rounded-lg border border-border-strong bg-elev">
-            <svg viewBox="0 0 32 32" className="size-5"><path d="M9 23 16 8l7 15m-11.5-5h9" stroke="var(--accent)" strokeWidth="3" fill="none" strokeLinecap="round" strokeLinejoin="round" /></svg>
-          </div>
+          <img src={`${import.meta.env.BASE_URL}logo.png`} alt="" className="size-11" />
           <div className="text-base font-semibold tracking-[0.16em]">AERO <span className="text-muted">AUTO</span></div>
         </div>
         <div className="rounded-xl border border-border bg-elev p-6">
