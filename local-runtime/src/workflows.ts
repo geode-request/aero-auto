@@ -6,6 +6,7 @@ import {
   type WorkflowDefinition, type WorkflowNode, NODE_SPEC_BY_TYPE, nodeOutputs, splitList,
   renderTemplate, evaluateCondition, topologicalOrder, validateWorkflow, parseJsonLoose, getPath, stringify,
 } from '@aero/shared';
+import { config } from './config.js';
 import { db, boundUserId } from './session.js';
 import { complete } from './claude.js';
 import { createAgentTask, executeAgentTask } from './agents.js';
@@ -367,7 +368,9 @@ export function startQueuePoller() {
   queueTimer ??= setInterval(async () => {
     if (isHalted() || !boundUserId()) return;
     try {
-      const { data } = await db().from('workflow_runs').select('id').eq('status', 'queued').limit(10);
+      let q = db().from('workflow_runs').select('id').eq('status', 'queued').limit(10);
+      if (!config.remoteControl) q = q.neq('trigger', 'remote'); // runs queued from the phone need remote control on
+      const { data } = await q;
       for (const r of data ?? []) if (!activeRuns.has(r.id)) void executeRun(r.id);
     } catch { /* transient */ }
   }, 5000);

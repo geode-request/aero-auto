@@ -6,6 +6,7 @@ import { recoverTasks } from './agents.js';
 import { recoverRuns, refreshFileTriggers, startQueuePoller } from './workflows.js';
 import { startScheduler } from './scheduler.js';
 import { logActivity } from './activity.js';
+import { startRemote, remoteOffline } from './remote.js';
 
 let started = false;
 async function startBackground() {
@@ -18,6 +19,7 @@ async function startBackground() {
     await refreshFileTriggers();
     startQueuePoller();
     startScheduler();
+    startRemote();
     await logActivity('system', 'runtime_started', `Local runtime ${config.version} online`, { roots: config.workspaceRoots });
   } catch (e) {
     console.error('[startup]', (e as Error).message);
@@ -35,4 +37,6 @@ app.listen(config.port, config.host, () => {
   void startBackground();
 });
 
-for (const sig of ['SIGINT', 'SIGTERM'] as const) process.on(sig, () => process.exit(0));
+for (const sig of ['SIGINT', 'SIGTERM'] as const) {
+  process.on(sig, () => { void remoteOffline().finally(() => process.exit(0)); setTimeout(() => process.exit(0), 2000).unref(); });
+}

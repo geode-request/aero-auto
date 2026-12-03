@@ -6,8 +6,7 @@ import { config, runtimeToken, RUNTIME_ROOT, mcpBridgeTokenFile } from './config
 import { bindWithPassword, unbindSession, boundUserId, boundEmail, db, verifyAccessToken } from './session.js';
 import { logActivity } from './activity.js';
 import { activeOperations, cancel, emergencyStop, isHalted, rateLimit, resumeOperations, track, untrack } from './control.js';
-import { runLoop, textOf, type MessageParam } from './claude.js';
-import { buildTools } from './tools.js';
+import { chatTurn } from './chat.js';
 import * as mcp from './mcp.js';
 import * as agents from './agents.js';
 import * as wf from './workflows.js';
@@ -122,6 +121,7 @@ app.get('/api/status', wrap(async () => ({
   active_operations: activeOperations(),
   halted: isHalted(),
   platform: process.platform,
+  remote_control: config.remoteControl,
   mcp_bridge: {
     command: process.execPath,
     args: [`--env-file-if-exists=${path.join(RUNTIME_ROOT, '.env')}`, path.join(RUNTIME_ROOT, 'dist', 'mcp-bridge.js')],
@@ -149,53 +149,11 @@ app.post('/api/chat', async (req, res) => {
   res.on('close', () => { if (!res.writableFinished) controller.abort(new Error('Client disconnected')); });
   try {
     if (!rateLimit(`chat:${boundUserId()}`, 30, 60_000)) throw new Error('Too many messages per minute');
-    const { data: conv, error } = await db().from('conversations').select('*').eq('id', conversation_id).single();
-    if (error || !conv) throw new Error('Conversation not found');
-    const agent = agent_id || conv.agent_id ? await agents.getAgent(agent_id || conv.agent_id) : null;
-    const useModel = model || agent?.model || conv.model;
-    emit({ type: 'start', conversation_id, model: useModel, stream_id: streamId } as StreamEvent);
-
-    const { data: history } = await db().from('messages').select('role, content').eq('conversation_id', conversation_id).order('created_at');
-    const messages: MessageParam[] = (history ?? []).map((m) => ({ role: m.role, content: m.content }));
-    const userContent = content as MessageParam['content'];
-    messages.push({ role: 'user', content: userContent } as MessageParam);
-    await db().from('messages').insert({ conversation_id, role: 'user', content: typeof userContent === 'string' ? [{ type: 'text', text: userContent }] : userContent, text: textOf(userContent) });
-    if (!history?.length) {
-      const title = textOf(userContent).slice(0, 60) || 'New conversation';
-      await db().from('conversations').update({ title, model: useModel }).eq('id', conversation_id);
-    }
-    const { data: task } = await db().from('tasks').insert({ name: `Chat: ${textOf(userContent).slice(0, 80)}`, kind: 'chat', status: 'running', conversation_id, agent_id: agent?.id ?? null, project_id: conv.project_id, started_at: new Date().toISOString() }).select('id').single();
-
-    const tools = use_tools ? await buildTools({
-      serverIds: agent?.mcp_server_ids.length ? agent.mcp_server_ids : undefined,
-      allowedTools: agent?.allowed_tools,
-      permissions: agent?.permissions ?? { file_read: true, file_write: true, terminal: true, auto_approve_reads: true },
-      source: { type: 'conversation', id: conversation_id },
-    }) : [];
-
-    let system = agent?.system_prompt || 'You are Claude, working inside AERO AUTO, an AI operations platform. Be direct and precise. Use tools when they help; tool calls that change things wait for the user\'s approval.';
-    if (conv.project_id) {
-      const { data: p } = await db().from('projects').select('name, instructions').eq('id', conv.project_id).single();
-      if (p) system += `\n\nProject "${p.name}" instructions:\n${p.instructions}`;
-    }
-    const result = await runLoop({
-      model: useModel, effort: effort || agent?.effort || 'medium', system, messages, tools,
-      maxTurns: agent?.max_turns ?? 15, maxTokens: agent?.max_output_tokens ?? 32000, signal: controller.signal, emit: (e) => {
-        emit(e);
-        if (e.type === 'approval' && task) void db().from('tasks').update({ status: 'waiting_approval' }).eq('id', task.id);
-        if (e.type === 'tool_call' && task) void db().from('tasks').update({ status: 'running' }).eq('id', task.id);
-      },
-      onMessage: async (m, meta) => {
-        await db().from('messages').insert({ conversation_id, role: m.role, content: m.content, text: meta.text, model: meta.model, input_tokens: meta.usage?.input_tokens, output_tokens: meta.usage?.output_tokens, stop_reason: meta.stop_reason });
-      },
-    });
-    await db().from('conversations').update({ updated_at: new Date().toISOString() }).eq('id', conversation_id);
-    if (task) await db().from('tasks').update({ status: 'completed', result: { text: result.text.slice(0, 4000) }, input_tokens: result.usage.input_tokens, output_tokens: result.usage.output_tokens, finished_at: new Date().toISOString() }).eq('id', task.id);
+    emit({ type: 'start', conversation_id, model, stream_id: streamId } as StreamEvent);
+    const result = await chatTurn({ conversation_id, content, model, effort, use_tools, agent_id, saveUserMessage: true, signal: controller.signal, emit });
     emit({ type: 'done', stop_reason: result.stop_reason });
   } catch (e) {
-    const msg = controller!.signal.aborted ? 'Cancelled' : (e as Error).message;
-    emit({ type: 'error', message: msg });
-    await db().from('tasks').update({ status: controller!.signal.aborted ? 'cancelled' : 'failed', error: msg, finished_at: new Date().toISOString() }).eq('conversation_id', conversation_id).eq('status', 'running').then(() => {}, () => {});
+    emit({ type: 'error', message: controller!.signal.aborted ? 'Cancelled' : (e as Error).message });
     emit({ type: 'done', stop_reason: null });
   } finally {
     untrack(`chat:${streamId}`);

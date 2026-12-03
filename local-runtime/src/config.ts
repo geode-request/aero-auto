@@ -33,6 +33,8 @@ export const config = {
   customMcpDir: path.join(REPO_ROOT, 'mcp-servers', 'custom'),
   terminalTimeoutMs: Number(process.env.AERO_TERMINAL_TIMEOUT_MS ?? 10 * 60_000),
   claudeCodeCommand: process.env.AERO_CLAUDE_CODE_COMMAND ?? 'claude',
+  /** accept prompts and workflow runs queued from other devices (phone) via Supabase */
+  remoteControl: ['on', 'true', '1'].includes(String(process.env.AERO_REMOTE_CONTROL ?? '').toLowerCase()),
 };
 
 if (!config.supabaseUrl || !config.supabaseKey) {

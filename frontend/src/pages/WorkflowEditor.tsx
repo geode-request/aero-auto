@@ -10,7 +10,8 @@ import { toast } from 'sonner';
 import { NODE_SPECS, NODE_SPEC_BY_TYPE, nodeOutputs, validateWorkflow, type WorkflowNodeData, type ConfigField, type WorkflowDefinition } from '@aero/shared';
 import { supabase } from '@/lib/supabase';
 import { rt } from '@/lib/runtime';
-import { useTable } from '@/lib/hooks';
+import { useTable, useRuntime } from '@/lib/hooks';
+import { startWorkflow } from '@/lib/remote';
 import { cn, duration, errMsg, timeAgo } from '@/lib/utils';
 import { Button, Input, Textarea, Select, Switch, Field, StatusBadge, Badge, Dialog, Code, Note } from '@/components/ui';
 
@@ -61,6 +62,7 @@ interface StepRow { node_id: string; status: string; attempt: number; output: { 
 function Editor() {
   const { id } = useParams();
   const nav = useNavigate();
+  const runtime = useRuntime();
   const flow = useReactFlow();
   const [wf, setWf] = useState<{ name: string; description: string; enabled: boolean; webhook_secret: string } | null>(null);
   const [nodes, setNodes, onNodesChange] = useNodesState<FlowNode>([]);
@@ -138,8 +140,8 @@ function Editor() {
     try { input = JSON.parse(runInput || '{}'); } catch { return toast.error('Input must be valid JSON'); }
     if (dirty) await save();
     try {
-      const r = await rt<{ run_id: string }>(`/api/workflows/${id}/run`, { body: { input } });
-      setActiveRun(r.run_id); setRunOpen(false); toast.success('Run started');
+      const r = await startWorkflow(id!, input, runtime);
+      setActiveRun(r.run_id); setRunOpen(false); toast.success(r.message);
     } catch (e) { toast.error(errMsg(e)); }
   };
   const runAction = async (rid: string, a: 'cancel' | 'pause' | 'resume') => {

@@ -24,6 +24,8 @@
 - There is no remote shell: the terminal endpoint is only reachable through the loopback-bound, authenticated API.
 - Rate limits: 600 API requests/min per user and 30 chat turns/min; webhooks are capped at 30 runs/min per workflow.
 
+Remote control (`AERO_REMOTE_CONTROL=on`) works without opening any ports. Other devices insert `tasks` rows (with `input.remote = true`) or `workflow_runs` rows (with `trigger = 'remote'`) into Supabase under RLS. The runtime polls for these rows using its own user session. Remote requests can only start chat turns and saved workflows; neither the terminal nor file browsing is reachable remotely. Approval gates apply unchanged. The feature is off by default.
+
 ## Containment
 
 - All file paths go through `resolveSafe`: must be inside `AERO_WORKSPACE_ROOTS`, symlinks resolved so links can't escape.

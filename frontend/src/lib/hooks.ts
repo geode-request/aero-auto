@@ -97,20 +97,34 @@ export interface RuntimeStatus {
     anthropic_configured: boolean; claude_code: string | null; workspace_roots: string[];
     mcp_connected: string[]; active_operations: { id: string; label: string }[]; paired_email?: string; platform: string;
     mcp_bridge?: { command: string; args: string[]; token_file: string };
+    remote_control?: boolean;
   };
   authError?: string;
+  /** How this device reaches the PC: directly (same computer), via Supabase (remote), or not at all. */
+  mode: 'direct' | 'remote' | 'none';
+  /** PC heartbeat as seen through Supabase (used when not reachable directly). */
+  pc?: { online: boolean; remote: boolean; seenAt: string | null };
 }
 
-let shared: RuntimeStatus = { online: false, paired: false, halted: false };
+let shared: RuntimeStatus = { online: false, paired: false, halted: false, mode: 'none' };
 const listeners = new Set<(s: RuntimeStatus) => void>();
 let polling = false;
 
 async function poll() {
   const h = await health();
-  let next: RuntimeStatus = { online: Boolean(h), paired: Boolean(h?.paired), halted: Boolean(h?.halted), version: h?.version };
+  let next: RuntimeStatus = { online: Boolean(h), paired: Boolean(h?.paired), halted: Boolean(h?.halted), version: h?.version, mode: 'none' };
   if (h) {
-    try { next.details = await rt('/api/status'); }
+    try { next.details = await rt('/api/status'); next.mode = 'direct'; }
     catch (e) { next = { ...next, authError: (e as Error).message }; }
+  }
+  if (next.mode !== 'direct') {
+    // Not on the PC itself (e.g. a phone): read the PC's heartbeat from Supabase.
+    const { data } = await supabase.from('user_preferences').select('runtime_seen_at, runtime_remote').maybeSingle();
+    if (data) {
+      const seenAt = data.runtime_seen_at as string | null;
+      next.pc = { online: Boolean(seenAt && Date.now() - new Date(seenAt).getTime() < 60_000), remote: Boolean(data.runtime_remote), seenAt };
+      if (next.pc.remote) next.mode = 'remote';
+    }
   }
   shared = next;
   listeners.forEach((l) => l(shared));

@@ -116,6 +116,16 @@ Without an API key, the in-app chat and **Run agent** buttons are unavailable, a
 
 If `claude` is on your PATH, Command Center offers a **Claude Code** mode that runs `claude -p --output-format stream-json` inside a workspace root and streams its events. It uses Claude Code's own authentication.
 
+## Use your phone as a remote
+
+With `AERO_REMOTE_CONTROL=on` in `local-runtime/.env`, you can open the website on your phone (https://geode-request.github.io/aero-auto/), sign in with the same account, and send chat prompts or start workflows. Your PC runs them.
+
+- Nothing on your PC listens on the network. The phone writes the request to Supabase as your user (Row Level Security applies). The runtime checks for new requests every 3 seconds and claims them. It also sends a heartbeat every 20 seconds so the phone can show whether your PC is online.
+- If the PC is off, requests wait in a queue and run when the runtime starts again.
+- Anything that writes files or runs commands still needs your approval. You can approve from the phone with the Approvals button.
+- The terminal and file browser only work on the PC itself. They are never exposed remotely.
+- Remote prompts use your API key if one is set. Otherwise they use Claude Code, which has to be signed in on the PC (run `claude` once).
+
 ## Scripts
 
 | Command | Does |

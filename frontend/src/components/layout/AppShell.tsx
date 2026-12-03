@@ -92,7 +92,8 @@ function Sidebar({ collapsed, onNavigate }: { collapsed: boolean; onNavigate?: (
 function RuntimePill() {
   const s = useRuntime();
   const nav = useNavigate();
-  const state = !s.online ? { label: 'Runtime offline', cls: 'bg-subtle' }
+  const state = s.mode === 'remote' ? (s.pc?.online ? { label: 'PC online (remote)', cls: 'bg-success' } : { label: 'PC offline: requests queue', cls: 'bg-warn' })
+    : !s.online ? { label: 'Runtime offline', cls: 'bg-subtle' }
     : s.authError ? { label: 'Runtime: action needed', cls: 'bg-warn' }
     : s.halted ? { label: 'Runtime halted', cls: 'bg-danger' }
     : { label: 'Runtime online', cls: 'bg-success' };

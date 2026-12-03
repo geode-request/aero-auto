@@ -159,7 +159,9 @@ export async function startAgentTask(agentId: string, o: RunAgentOptions) {
 
 /** On startup, tasks left running by a previous process are marked failed. */
 export async function recoverTasks() {
-  await db().from('tasks').update({ status: 'failed', error: 'Interrupted: the local runtime restarted', finished_at: new Date().toISOString() })
-    .in('status', ['running', 'waiting_approval', 'pending']).in('kind', ['agent', 'delegation', 'chat', 'terminal']);
+  const interrupted = { status: 'failed', error: 'Interrupted: the local runtime restarted', finished_at: new Date().toISOString() };
+  await db().from('tasks').update(interrupted).in('status', ['running', 'waiting_approval']).in('kind', ['agent', 'delegation', 'chat', 'terminal']);
+  // Pending prompts queued from another device stay queued; other pending tasks were lost.
+  await db().from('tasks').update(interrupted).eq('status', 'pending').in('kind', ['agent', 'delegation', 'chat', 'terminal']).not('input', 'cs', JSON.stringify({ remote: true }));
   await db().from('agents').update({ status: 'idle' }).eq('status', 'running');
 }

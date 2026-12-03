@@ -77,11 +77,15 @@ export default function SettingsPage() {
               <div className="flex items-center gap-2"><Check ok={Boolean(d.claude_code)} />Claude Code CLI {d.claude_code ?? 'not found on PATH'}</div>
               <div className="flex items-center gap-2"><Check ok={Boolean(d.paired_email)} />Paired as {d.paired_email ?? '—'}{d.paired_email && <Button size="sm" variant="ghost" onClick={unpair}>Unpair</Button>}</div>
               <div className="flex items-center gap-2"><Check ok={!runtime.halted} />{runtime.halted ? 'Halted by emergency stop' : 'Accepting operations'}</div>
+              <div className="flex items-center gap-2 md:col-span-2"><Check ok={Boolean(d.remote_control)} />Remote control {d.remote_control ? 'on: you can use this site from your phone while this PC is running' : 'off: add AERO_REMOTE_CONTROL=on to local-runtime/.env and restart to use your phone as a remote'}</div>
               <div className="md:col-span-2"><div className="mb-1 text-xs text-subtle">Workspace roots</div><Code>{d.workspace_roots.join('\n')}</Code></div>
             </div>
           )}
         </div>
       </Card>
+      {runtime.mode === 'remote' && (
+        <Note>You're using remote control. Your PC {runtime.pc?.online ? 'is online' : 'is offline'}{runtime.pc?.seenAt ? ` (last seen ${new Date(runtime.pc.seenAt).toLocaleTimeString()})` : ''}. Chat prompts and workflow runs from here are run by your PC. Terminal and file browsing only work on the PC itself.</Note>
+      )}
       <ConnectClaude bridge={d?.mcp_bridge} />
       <Card>
         <CardHeader title="Profile & preferences" icon={User} />

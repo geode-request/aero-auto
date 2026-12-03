@@ -16,7 +16,7 @@ interface Msg { id: string; role: 'user' | 'assistant'; content: Block[]; text: 
 interface Agent { id: string; name: string; model: string }
 
 interface ToolView { id: string; name: string; input: unknown; output?: string; is_error?: boolean }
-interface LiveTurn { text: string; thinking: string; tools: ToolView[]; approvals: { id: string; title: string }[]; error?: string; usage?: { input_tokens: number; output_tokens: number }; turn: number }
+interface LiveTurn { text: string; thinking: string; tools: ToolView[]; approvals: { id: string; title: string }[]; error?: string; usage?: { input_tokens: number; output_tokens: number }; turn: number; status?: string }
 
 interface Attachment { name: string; block: Record<string, unknown> }
 
@@ -52,6 +52,7 @@ export default function CommandCenter() {
   const [live, setLive] = useState<LiveTurn | null>(null);
   const [busy, setBusy] = useState(false);
   const abort = useRef<AbortController | null>(null);
+  const remoteTask = useRef<string | null>(null);
   const scroller = useRef<HTMLDivElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
 
@@ -90,7 +91,9 @@ export default function CommandCenter() {
     setLive({ ...turn });
     abort.current = new AbortController();
     try {
-      if (mode === 'code') {
+      if (runtime.mode === 'remote') {
+        await sendRemote(cid, content, text, turn, abort.current.signal);
+      } else if (mode === 'code') {
         await rtStream<StreamEvent>('/api/claude-code', { prompt: text }, (e) => apply(turn, e), abort.current.signal);
         // Claude Code runs are not part of the API conversation history; keep a record in the thread.
         await supabase.from('messages').insert({ conversation_id: cid, role: 'user', content, text: `[Claude Code] ${text}` });
@@ -108,6 +111,39 @@ export default function CommandCenter() {
       await reloadConvs();
       setLive((l) => (l?.error ? l : null));
     }
+  };
+
+  // Phone / other device: the request goes through Supabase and the PC's runtime picks it up.
+  const sendRemote = async (cid: string, content: unknown[], text: string, turn: LiveTurn, signal: AbortSignal) => {
+    const { error: mErr } = await supabase.from('messages').insert({ conversation_id: cid, role: 'user', content, text });
+    if (mErr) throw new Error(mErr.message);
+    const { data: task, error } = await supabase.from('tasks').insert({
+      name: `Chat: ${text.slice(0, 80) || 'attachment'}`, kind: 'chat', status: 'pending', conversation_id: cid,
+      agent_id: agentId || null, project_id: conv?.project_id ?? null,
+      input: { remote: true, model, effort, agent_id: agentId || undefined, use_tools: useTools },
+    }).select('id').single();
+    if (error) throw new Error(error.message);
+    remoteTask.current = task.id;
+    const label: Record<string, string> = {
+      pending: runtime.pc?.online ? 'Sent. Waiting for your PC to pick it up…' : 'Queued. Your PC will run it when it is back online…',
+      running: 'Your PC is working on it…',
+      waiting_approval: 'Waiting for your approval (use the Approvals button at the top).',
+    };
+    try {
+      for (;;) {
+        if (signal.aborted) {
+          await supabase.from('tasks').update({ status: 'cancelled', error: 'Cancelled', finished_at: new Date().toISOString() }).eq('id', task.id).in('status', ['pending', 'running', 'waiting_approval']);
+          turn.error = 'Cancelled'; break;
+        }
+        const { data: t } = await supabase.from('tasks').select('status, error').eq('id', task.id).single();
+        const st = t?.status ?? 'pending';
+        if (st === 'completed') break;
+        if (st === 'failed' || st === 'cancelled') { turn.error = t?.error || st; break; }
+        turn.status = label[st] ?? st;
+        setLive({ ...turn });
+        await new Promise((r) => setTimeout(r, 2000));
+      }
+    } finally { remoteTask.current = null; }
   };
 
   const apply = (turn: LiveTurn, e: StreamEvent) => {
@@ -163,11 +199,11 @@ export default function CommandCenter() {
       <div className="flex min-w-0 flex-1 flex-col">
         <div className="flex flex-wrap items-center gap-2 border-b border-border bg-elev px-4 py-2">
           <div className="mr-auto min-w-0 truncate text-[13px] font-medium">{conv?.title ?? 'New conversation'}</div>
-          <div className="flex items-center gap-1 rounded-md border border-border p-0.5">
+          {runtime.mode === 'remote' ? <Badge tone={runtime.pc?.online ? 'success' : 'default'}>{runtime.pc?.online ? 'Remote · PC online' : 'Remote · PC offline'}</Badge> : <div className="flex items-center gap-1 rounded-md border border-border p-0.5">
             <button onClick={() => setMode('api')} className={cn('rounded px-2 py-0.5 text-xs', mode === 'api' ? 'bg-sunken text-fg' : 'text-muted')}>Claude API</button>
             <button onClick={() => setMode('code')} className={cn('flex items-center gap-1 rounded px-2 py-0.5 text-xs', mode === 'code' ? 'bg-sunken text-fg' : 'text-muted')}><TerminalSquare className="size-3" />Claude Code</button>
-          </div>
-          {mode === 'api' && (<>
+          </div>}
+          {(mode === 'api' || runtime.mode === 'remote') && (<>
             <Select value={agentId} onChange={(e) => setAgentId(e.target.value)} className="w-40"><option value="">No agent</option>{agents.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</Select>
             <Select value={model} onChange={(e) => setModel(e.target.value)} className="w-44">{MODELS.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}</Select>
             <Select value={effort} onChange={(e) => setEffort(e.target.value)} className="w-28" title="Effort">{EFFORTS.map((x) => <option key={x} value={x}>{x}</option>)}</Select>
@@ -182,7 +218,8 @@ export default function CommandCenter() {
 
         <div ref={scroller} className="flex-1 overflow-y-auto">
           <div className="mx-auto max-w-3xl px-4 py-6">
-            {!runtimeReady && <Note className="mb-4">The local runtime is {runtime.online ? 'not paired' : 'offline'}. Conversations are saved in Supabase, but Claude runs through the runtime. Set it up in <a className="text-accent" href={`${import.meta.env.BASE_URL}settings`}>Settings</a>.</Note>}
+            {runtime.mode === 'remote' && <Note className="mb-4">Remote mode: messages are sent to your PC, which runs Claude and writes the reply here. {runtime.pc?.online ? 'Your PC is online.' : 'Your PC is offline right now; messages wait until it is back.'}</Note>}
+            {runtime.mode === 'none' && !runtimeReady && <Note className="mb-4">The local runtime is {runtime.online ? 'not paired' : 'offline'}. Conversations are saved in Supabase, but Claude runs through the runtime on your PC. Set it up in <a className="text-accent" href={`${import.meta.env.BASE_URL}settings`}>Settings</a>, or turn on remote control there to use this site from your phone.</Note>}
             {messages.length === 0 && !live && (
               <Empty icon={Bot} title="Start a conversation" description={mode === 'code' ? 'Claude Code runs the locally installed `claude` CLI in headless mode inside your workspace. Tools that need permission are denied in this mode.' : 'Messages stream from Claude through your local runtime. Connected MCP tools and workspace tools are available; anything that changes files or runs commands waits for your approval.'} />
             )}
@@ -200,7 +237,7 @@ export default function CommandCenter() {
             )}
             <div className="flex items-end gap-2 rounded-lg border border-border bg-sunken p-2 focus-within:border-accent">
               <input ref={fileInput} type="file" multiple hidden onChange={(e) => { void onFiles(e.target.files); e.target.value = ''; }} />
-              {mode === 'api' && <Button variant="ghost" size="icon-sm" onClick={() => fileInput.current?.click()} aria-label="Attach files"><Paperclip /></Button>}
+              {(mode === 'api' || runtime.mode === 'remote') && <Button variant="ghost" size="icon-sm" onClick={() => fileInput.current?.click()} aria-label="Attach files"><Paperclip /></Button>}
               <textarea value={input} onChange={(e) => setInput(e.target.value)} rows={1} placeholder={mode === 'code' ? 'Describe a coding task for Claude Code…' : 'Message Claude…  (Enter to send, Shift+Enter for a new line)'}
                 onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); void send(); } }}
                 className="max-h-48 min-h-8 flex-1 resize-none bg-transparent px-1 py-1.5 text-[13.5px] outline-none placeholder:text-subtle" />
@@ -273,7 +310,7 @@ function LiveView({ live }: { live: LiveTurn }) {
   return (
     <div className="mb-5">
       {live.thinking && !live.text && <div className="mb-2 line-clamp-3 border-l-2 border-border pl-3 text-xs italic text-subtle">{live.thinking.slice(-400)}</div>}
-      {live.text ? <Markdown>{live.text}</Markdown> : !live.error && <div className="flex items-center gap-2 text-xs text-subtle"><Loader2 className="size-3.5 animate-spin" />{live.turn > 1 ? `Working (step ${live.turn})…` : 'Thinking…'}</div>}
+      {live.text ? <Markdown>{live.text}</Markdown> : !live.error && <div className="flex items-center gap-2 text-xs text-subtle"><Loader2 className="size-3.5 animate-spin" />{live.status ?? (live.turn > 1 ? `Working (step ${live.turn})…` : 'Thinking…')}</div>}
       {live.tools.map((t) => <ToolCard key={t.id} t={t} />)}
       {live.approvals.map((a) => (
         <div key={a.id} className="my-2 flex items-center gap-2 rounded-md border border-warn/40 px-3 py-2 text-xs text-warn"><ShieldAlert className="size-3.5" />Waiting for approval: {a.title} — use the Approvals button in the top bar.</div>

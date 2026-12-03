@@ -4,7 +4,8 @@ import { Workflow, Plus, Play, Trash2, Copy } from 'lucide-react';
 import { toast } from 'sonner';
 import { supabase } from '@/lib/supabase';
 import { rt } from '@/lib/runtime';
-import { useTable } from '@/lib/hooks';
+import { useTable, useRuntime } from '@/lib/hooks';
+import { startWorkflow } from '@/lib/remote';
 import { errMsg, timeAgo } from '@/lib/utils';
 import { Button, Card, Dialog, Field, Input, Textarea, Empty, PageHeader, Switch, Badge, StatusBadge, Table, Th, Td, Select } from '@/components/ui';
 
@@ -25,6 +26,7 @@ const STARTER = {
 
 export default function Workflows() {
   const nav = useNavigate();
+  const runtime = useRuntime();
   const [params, setParams] = useSearchParams();
   const { rows, loading } = useTable<Wf>('workflows', { order: ['updated_at', false] });
   const { rows: runs } = useTable<Run>('workflow_runs', { select: 'id, workflow_id, status, created_at', order: ['created_at', false], limit: 200 });
@@ -41,7 +43,7 @@ export default function Workflows() {
     nav(`/workflows/${data.id}`);
   };
   const run = async (w: Wf) => {
-    try { await rt(`/api/workflows/${w.id}/run`, { body: { input: {} } }); toast.success(`${w.name} started`, { action: { label: 'View', onClick: () => nav('/executions') } }); }
+    try { const r = await startWorkflow(w.id, {}, runtime); toast.success(`${w.name}: ${r.message}`, { action: { label: 'View', onClick: () => nav('/executions') } }); }
     catch (e) { toast.error(errMsg(e)); }
   };
   const duplicate = async (w: Wf) => {

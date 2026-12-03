@@ -2,8 +2,10 @@
 // print mode (`-p --output-format stream-json`) inside an authorized workspace folder.
 // It does NOT attach to or control a running Claude Desktop session.
 import { spawn, execFile } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
 import type { StreamEvent } from '@aero/shared';
-import { config } from './config.js';
+import { config, RUNTIME_ROOT } from './config.js';
 import { resolveSafe } from './workspace.js';
 import { track, untrack } from './control.js';
 import { logActivity } from './activity.js';
@@ -16,12 +18,29 @@ export function claudeCodeVersion(): Promise<string | null> {
   });
 }
 
-export async function runClaudeCode(id: string, prompt: string, cwd: string | undefined, emit: (e: StreamEvent) => void, signal?: AbortSignal) {
+/**
+ * MCP config that gives a headless Claude Code run exactly one server: the Aero bridge.
+ * Its tools are pre-allowed here because Aero enforces its own approvals for anything
+ * that writes or runs; Claude Code's built-in tools keep their default (denied) state.
+ */
+/** With shell:true on Windows, arguments are joined unquoted; quote ones with spaces. */
+const winQuote = (args: string[]) => (process.platform === 'win32' ? args.map((a) => (/\s/.test(a) ? `"${a}"` : a)) : args);
+
+function aeroMcpArgs(): string[] {
+  const bridge = path.join(RUNTIME_ROOT, 'dist', 'mcp-bridge.js');
+  if (!fs.existsSync(bridge)) return [];
+  const file = path.join(config.dataDir, 'claude-mcp.json');
+  fs.writeFileSync(file, JSON.stringify({ mcpServers: { aero: { command: process.execPath, args: [bridge] } } }));
+  return ['--strict-mcp-config', '--mcp-config', file, '--allowedTools', 'mcp__aero'];
+}
+
+export async function runClaudeCode(id: string, prompt: string, cwd: string | undefined, emit: (e: StreamEvent) => void, signal?: AbortSignal, opts: { aeroTools?: boolean } = {}) {
   const dir = resolveSafe(cwd || config.workspaceRoots[0]);
   const controller = track(`cc:${id}`, 'Claude Code session', signal);
   await logActivity('agent', 'claude_code', `Claude Code: ${prompt.slice(0, 120)}`, { cwd: dir });
   // Default permission mode: in print mode, tools that need permission are denied rather than run.
-  const child = spawn(config.claudeCodeCommand, ['-p', '--output-format', 'stream-json', '--verbose'], {
+  const args = ['-p', '--output-format', 'stream-json', '--verbose', ...(opts.aeroTools ? aeroMcpArgs() : [])];
+  const child = spawn(config.claudeCodeCommand, winQuote(args), {
     cwd: dir, shell: process.platform === 'win32', windowsHide: true,
   });
   child.stdin.write(prompt);
@@ -75,9 +94,9 @@ export async function runClaudeCode(id: string, prompt: string, cwd: string | un
  * tools disabled in the default workspace root.
  */
 export async function claudeCodeComplete(prompt: string, opts: { system?: string; model?: string; signal: AbortSignal }): Promise<string> {
-  const args = ['-p', '--output-format', 'json', '--max-turns', '1', '--disallowedTools', 'Bash,Edit,Write,NotebookEdit,WebFetch,WebSearch'];
+  const args = ['-p', '--output-format', 'json', '--strict-mcp-config', '--disallowedTools', 'Bash,Edit,Write,NotebookEdit,WebFetch,WebSearch'];
   if (opts.model) args.push('--model', opts.model);
-  const child = spawn(config.claudeCodeCommand, args, { cwd: config.workspaceRoots[0], shell: process.platform === 'win32', windowsHide: true });
+  const child = spawn(config.claudeCodeCommand, winQuote(args), { cwd: config.workspaceRoots[0], shell: process.platform === 'win32', windowsHide: true });
   child.stdin.write(opts.system ? `${opts.system}\n\n${prompt}` : prompt);
   child.stdin.end();
   const onAbort = () => child.kill();
