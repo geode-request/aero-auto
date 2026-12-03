@@ -1,0 +1,13 @@
+node_modules/
+dist/
+*.tsbuildinfo
+.env
+.env.*
+!.env.example
+local-runtime/.aero/
+mcp-servers/custom/*/
+!mcp-servers/custom/README.md
+coverage/
+.DS_Store
+*.log
+supabase/.temp/
