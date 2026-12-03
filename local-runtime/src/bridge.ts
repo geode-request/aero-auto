@@ -34,10 +34,10 @@ interface ToolDef { name: string; description: string; input_schema: RuntimeTool
 const obj = (properties: Record<string, unknown>, required: string[] = []): RuntimeTool['input_schema'] => ({ type: 'object', properties, required });
 const j = (v: unknown) => JSON.stringify(v, null, 1);
 /** Unwrap a Supabase result, turning query errors into tool errors instead of null. */
-async function rows<T>(q: PromiseLike<{ data: T; error: { message: string } | null }>): Promise<T> {
+async function rows<T>(q: PromiseLike<{ data: T; error: { message: string } | null }>): Promise<NonNullable<T>> {
   const { data, error } = await q;
   if (error) throw new Error(error.message);
-  return data;
+  return (data ?? []) as NonNullable<T>;
 }
 async function count(q: PromiseLike<{ count: number | null; error: { message: string } | null }>): Promise<number> {
   const { count: n, error } = await q;
