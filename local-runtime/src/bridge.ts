@@ -212,3 +212,48 @@ bridge.get('/jobs/:id', async (req, res) => {
   if (!jb) return res.json({ status: 'error', error: 'Unknown or expired job id' });
   res.json(await waitJob(String(req.params.id), jb));
 });
+
+// ---- Claude Code permission prompts -> Aero approvals --------------------------------
+// A Claude Code session run by Aero (chat.ts) asks before using its own Edit, Write, Bash
+// and similar tools. mcp-bridge.ts turns each ask into an approval here and polls it, so
+// the user decides in the Aero app (on the PC or a phone). Nothing is auto-approved.
+function describePermission(tool: string, input: Record<string, unknown>): string {
+  const s = (v: unknown) => clip(String(v ?? ''), 160);
+  if (tool === 'Bash' || tool === 'PowerShell') return `Claude Code wants to run: ${s(input.command)}`;
+  if (['Edit', 'Write', 'MultiEdit', 'NotebookEdit'].includes(tool)) return `Claude Code wants to ${tool === 'Write' ? 'write' : 'edit'} ${s(input.file_path ?? input.notebook_path)}`;
+  if (tool === 'WebFetch') return `Claude Code wants to fetch ${s(input.url)}`;
+  if (tool === 'WebSearch') return `Claude Code wants to search the web: ${s(input.query)}`;
+  return `Claude Code wants to use ${tool}`;
+}
+
+bridge.post('/permission', async (req, res) => {
+  try {
+    const tool = String(req.body?.tool_name ?? 'unknown');
+    const input = (req.body?.input ?? {}) as Record<string, unknown>;
+    const taskId = typeof req.body?.task_id === 'string' ? req.body.task_id : undefined;
+    if (isHalted()) return res.json({ status: 'rejected', message: 'Emergency stop is active.' });
+    const title = describePermission(tool, input);
+    const { data, error } = await db().from('approvals').insert({
+      kind: 'claude_code', title, detail: { tool, input: JSON.stringify(input).length > 20000 ? { preview: clip(JSON.stringify(input), 20000) } : input },
+      source_type: 'claude_code', source_id: taskId ?? null,
+    }).select('id').single();
+    if (error) throw new Error(error.message);
+    if (taskId) await db().from('tasks').update({ status: 'waiting_approval' }).eq('id', taskId);
+    await logActivity('approval', 'requested', title, { approval_id: data.id, kind: 'claude_code', task_id: taskId });
+    res.json({ approval_id: data.id });
+  } catch (e) { res.status(500).json({ error: (e as Error).message }); }
+});
+
+bridge.get('/permission/:id', async (req, res) => {
+  try {
+    const { data, error } = await db().from('approvals').select('status, expires_at, source_id').eq('id', String(req.params.id)).single();
+    if (error) throw new Error(error.message);
+    let status = data.status as string;
+    if (status === 'pending' && (isHalted() || new Date(data.expires_at).getTime() < Date.now())) {
+      await db().from('approvals').update({ status: 'expired', decided_at: new Date().toISOString() }).eq('id', String(req.params.id)).eq('status', 'pending');
+      status = 'expired';
+    }
+    if (status !== 'pending' && data.source_id) await db().from('tasks').update({ status: 'running' }).eq('id', data.source_id).eq('status', 'waiting_approval');
+    res.json({ status });
+  } catch (e) { res.status(500).json({ error: (e as Error).message }); }
+});

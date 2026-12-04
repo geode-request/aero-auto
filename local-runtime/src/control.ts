@@ -63,7 +63,7 @@ export function sleep(ms: number, signal: AbortSignal): Promise<void> {
   });
 }
 
-export type ApprovalKind = 'tool_call' | 'terminal' | 'file_write' | 'file_delete' | 'workflow_node' | 'delegation';
+export type ApprovalKind = 'tool_call' | 'terminal' | 'file_write' | 'file_delete' | 'workflow_node' | 'delegation' | 'claude_code';
 
 /**
  * Create an approval record and wait until the user decides in the app.

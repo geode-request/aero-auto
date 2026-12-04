@@ -6,7 +6,12 @@ import { db } from './session.js';
 import { runLoop, textOf, type LoopResult, type MessageParam } from './claude.js';
 import { buildTools } from './tools.js';
 import * as agents from './agents.js';
+import crypto from 'node:crypto';
 import { claudeCodeVersion, runClaudeCode } from './claudecode.js';
+import { resolveSafe } from './workspace.js';
+
+/** Blocks that only Aero understands (Claude Code tool calls); never sent to the API. */
+const API_BLOCK = new Set(['text', 'image', 'document', 'tool_use', 'tool_result', 'thinking', 'redacted_thinking']);
 
 export interface ChatTurnOptions {
   conversation_id: string;
@@ -16,6 +21,10 @@ export interface ChatTurnOptions {
   effort?: string;
   use_tools?: boolean;
   agent_id?: string;
+  /** override the conversation's engine */
+  engine?: 'claude_code' | 'api';
+  /** folder for a new Claude Code session (must be inside a workspace root) */
+  cwd?: string;
   saveUserMessage: boolean;
   /** existing task row to update; otherwise one is created */
   taskId?: string;
@@ -30,7 +39,10 @@ export async function chatTurn(o: ChatTurnOptions): Promise<LoopResult> {
   const useModel = o.model || agent?.model || conv.model;
 
   const { data: history } = await db().from('messages').select('role, content').eq('conversation_id', o.conversation_id).order('created_at');
-  const messages: MessageParam[] = (history ?? []).map((m) => ({ role: m.role, content: m.content }));
+  const messages: MessageParam[] = (history ?? []).map((m) => ({
+    role: m.role,
+    content: Array.isArray(m.content) ? (m.content as { type: string }[]).filter((b) => API_BLOCK.has(b.type)) : m.content,
+  }));
   if (o.content !== undefined) {
     messages.push({ role: 'user', content: o.content } as MessageParam);
     if (o.saveUserMessage) {
@@ -56,7 +68,9 @@ export async function chatTurn(o: ChatTurnOptions): Promise<LoopResult> {
 
   try {
     let result: LoopResult;
-    if (config.anthropicConfigured) {
+    const engine = o.engine ?? (conv.engine as 'claude_code' | 'api' | undefined) ?? 'claude_code';
+    if (engine === 'api') {
+      if (!config.anthropicConfigured) throw new Error('This conversation uses the Claude API, but no ANTHROPIC_API_KEY is set on your PC. Switch it to Claude Code.');
       const tools = o.use_tools !== false ? await buildTools({
         serverIds: agent?.mcp_server_ids.length ? agent.mcp_server_ids : undefined,
         allowedTools: agent?.allowed_tools,
@@ -75,21 +89,7 @@ export async function chatTurn(o: ChatTurnOptions): Promise<LoopResult> {
         },
       });
     } else {
-      // No API key: run the turn through Claude Code (the user's Claude plan) with Aero's tools.
-      if (!(await claudeCodeVersion())) {
-        throw new Error('No Claude model available on this PC: install and sign in to Claude Code, or set ANTHROPIC_API_KEY in local-runtime/.env.');
-      }
-      const transcript = messages.slice(-20).map((m) => `${m.role === 'user' ? 'User' : 'Assistant'}: ${textOf(m.content)}`).join('\n\n');
-      const prompt = `${system}\n\nYou can operate Aero Auto through the "aero" MCP tools. Writes and commands wait for the user's approval in the Aero app.\n\nConversation so far:\n\n${transcript}\n\nReply to the user's last message.`;
-      const used: string[] = [];
-      const text = await runClaudeCode(`chat-${taskId ?? o.conversation_id}`, prompt, undefined, (e) => {
-        o.emit(e);
-        if (e.type === 'tool_call') { used.push(e.name.replace(/^mcp__aero__/, '')); void setTask({ status: 'running' }); }
-        if (e.type === 'tool_result' && /approve/i.test(e.output)) void setTask({ status: 'waiting_approval' });
-      }, o.signal, { aeroTools: true });
-      const body = used.length ? `${text}\n\n_Tools used: ${[...new Set(used)].join(', ')}_` : text;
-      await db().from('messages').insert({ conversation_id: o.conversation_id, role: 'assistant', content: [{ type: 'text', text: body }], text: body, model: 'claude-code' });
-      result = { text: body, stop_reason: 'end_turn', usage: { input_tokens: 0, output_tokens: 0 }, turns: 1 };
+      result = await claudeCodeTurn(o, conv, { system, firstText, taskId, setTask, model: o.model || agent?.model || undefined, transcript: messages });
     }
     await db().from('conversations').update({ updated_at: new Date().toISOString() }).eq('id', o.conversation_id);
     await setTask({ status: 'completed', result: { text: result.text.slice(0, 4000) }, input_tokens: result.usage.input_tokens, output_tokens: result.usage.output_tokens, finished_at: new Date().toISOString() });
@@ -99,4 +99,78 @@ export async function chatTurn(o: ChatTurnOptions): Promise<LoopResult> {
     await setTask({ status: o.signal.aborted ? 'cancelled' : 'failed', error: msg, finished_at: new Date().toISOString() });
     throw e;
   }
+}
+
+interface CcContext {
+  system: string; firstText: string; taskId?: string; model?: string; transcript: MessageParam[];
+  setTask: (patch: Record<string, unknown>) => PromiseLike<void>;
+}
+
+/** Prompt for a new session that continues a conversation started without one. */
+function withHistory(transcript: MessageParam[], text: string): string {
+  const earlier = transcript.slice(0, -1);
+  if (!earlier.length) return text;
+  const lines = earlier.map((m) => `${m.role === 'user' ? 'User' : 'Assistant'}: ${textOf(m.content)}`).join('\n\n');
+  return `Earlier in this conversation:\n\n${lines}\n\nNew message:\n${text}`;
+}
+
+/**
+ * Run the turn as a real Claude Code CLI session on this PC. Each conversation keeps one
+ * session (conversations.claude_session_id), resumed on every message, in a fixed folder.
+ * Claude Code's own tools work as usual; anything that needs permission (edits, commands)
+ * becomes an approval in the Aero app.
+ */
+async function claudeCodeTurn(o: ChatTurnOptions, conv: Record<string, unknown>, c: CcContext): Promise<LoopResult> {
+  if (!(await claudeCodeVersion())) {
+    throw new Error('Claude Code is not installed on this PC. Install it (npm install -g @anthropic-ai/claude-code), run "claude" once to sign in, then try again.');
+  }
+  const cwd = resolveSafe((conv.claude_cwd as string | null) || o.cwd || config.workspaceRoots[0]);
+  let sessionId = conv.claude_session_id as string | null;
+  const newSession = async () => {
+    const id = crypto.randomUUID();
+    await db().from('conversations').update({ claude_session_id: id, claude_cwd: cwd }).eq('id', o.conversation_id);
+    return id;
+  };
+  const system = `${c.system}\n\nYou are running as a Claude Code session started from Aero Auto (the user may be on their phone). Edits, commands and other actions that need permission are sent to the user as approvals in the Aero app; if one is rejected, don't retry it, explain instead. The "aero" MCP tools manage the user's workflows, schedules and agents.`;
+
+  const blocks: Record<string, unknown>[] = [];
+  const emit = (e: StreamEvent) => {
+    o.emit(e);
+    if (e.type === 'text') {
+      const last = blocks.at(-1);
+      if (last?.type === 'text') last.text = String(last.text) + e.text; else blocks.push({ type: 'text', text: e.text });
+    } else if (e.type === 'tool_call') {
+      blocks.push({ type: 'cc_tool', id: e.id, name: e.name.replace(/^mcp__aero__/, 'aero.'), input: e.input });
+      void c.setTask({ status: 'running' });
+    } else if (e.type === 'tool_result') {
+      const b = blocks.find((x) => x.type === 'cc_tool' && x.id === e.id);
+      if (b) { b.output = e.output; b.is_error = e.is_error; }
+    }
+  };
+  const run = (id: string, resume: boolean, prompt: string) => runClaudeCode(`chat-${c.taskId ?? o.conversation_id}`, prompt, cwd, emit, o.signal, {
+    aeroTools: true, permissionPrompt: true, taskId: c.taskId, sessionId: id, resume, appendSystemPrompt: system, model: c.model,
+  });
+
+  let final: string;
+  if (!sessionId) {
+    sessionId = await newSession();
+    final = await run(sessionId, false, withHistory(c.transcript, c.firstText));
+  } else {
+    try {
+      final = await run(sessionId, true, c.firstText);
+    } catch (e) {
+      // The session is gone on this PC (deleted, or another PC): start a new one with the history.
+      if (o.signal.aborted || !/no conversation found|session.*not found/i.test((e as Error).message)) throw e;
+      blocks.length = 0;
+      sessionId = await newSession();
+      final = await run(sessionId, false, withHistory(c.transcript, c.firstText));
+    }
+  }
+  // Make sure the final answer is kept (the streamed text usually already contains it).
+  const streamed = blocks.filter((b) => b.type === 'text').map((b) => String(b.text)).join('');
+  if (final && !streamed.includes(final.trim())) blocks.push({ type: 'text', text: final });
+  if (!blocks.length) blocks.push({ type: 'text', text: '(no output)' });
+  const text = blocks.filter((b) => b.type === 'text').map((b) => String(b.text)).join('').trim();
+  await db().from('messages').insert({ conversation_id: o.conversation_id, role: 'assistant', content: blocks, text, model: 'claude-code' });
+  return { text: final || text, stop_reason: 'end_turn', usage: { input_tokens: 0, output_tokens: 0 }, turns: 1 };
 }

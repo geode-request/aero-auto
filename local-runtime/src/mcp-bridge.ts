@@ -42,6 +42,28 @@ const toContent = (r: CallResult) => {
   return { content: [{ type: 'text' as const, text: r.error ?? 'Failed' }], isError: true };
 };
 
+// Only for Claude Code sessions run by Aero (chat.ts sets AERO_PERMISSION_PROMPT=1): Claude
+// Code calls this before using its own Edit/Write/Bash tools. Each call becomes an Aero
+// approval; we poll until the user decides. Reply format is what --permission-prompt-tool expects.
+const PERMISSION_PROMPT = process.env.AERO_PERMISSION_PROMPT === '1';
+const PERMISSION_TOOL = {
+  name: 'permission_prompt',
+  description: 'Internal: asks the Aero user to approve a Claude Code tool use.',
+  inputSchema: { type: 'object' as const, properties: { tool_name: { type: 'string' }, input: { type: 'object' }, tool_use_id: { type: 'string' } }, required: ['tool_name', 'input'] },
+};
+async function askPermission(args: Record<string, unknown>) {
+  const input = (args.input ?? {}) as Record<string, unknown>;
+  const deny = (message: string) => ({ content: [{ type: 'text' as const, text: JSON.stringify({ behavior: 'deny', message }) }] });
+  const { approval_id, status, message } = await call<{ approval_id?: string; status?: string; message?: string }>('/permission', { tool_name: args.tool_name, input, task_id: process.env.AERO_TASK_ID });
+  if (!approval_id) return deny(message ?? `Not allowed (${status ?? 'rejected'})`);
+  for (;;) {
+    await new Promise((r) => setTimeout(r, 2000));
+    const r = await call<{ status: string }>(`/permission/${encodeURIComponent(approval_id)}`);
+    if (r.status === 'approved') return { content: [{ type: 'text' as const, text: JSON.stringify({ behavior: 'allow', updatedInput: input }) }] };
+    if (r.status !== 'pending') return deny(r.status === 'rejected' ? 'The user rejected this in Aero.' : 'The approval request expired.');
+  }
+}
+
 const server = new Server(
   { name: 'aero-auto', version: config.version },
   {
@@ -53,7 +75,7 @@ const server = new Server(
 server.setRequestHandler(ListToolsRequestSchema, async () => {
   try {
     const { tools } = await call<{ tools: Array<{ name: string; description: string; input_schema: Record<string, unknown> }> }>('/tools');
-    return { tools: [...tools.map((t) => ({ name: t.name, description: t.description, inputSchema: { ...t.input_schema, type: 'object' as const } })), CHECK_JOB] };
+    return { tools: [...tools.map((t) => ({ name: t.name, description: t.description, inputSchema: { ...t.input_schema, type: 'object' as const } })), CHECK_JOB, ...(PERMISSION_PROMPT ? [PERMISSION_TOOL] : [])] };
   } catch (e) {
     // Still expose a status tool so the client can surface why nothing else is available.
     return { tools: [{ name: 'aero_status', description: `Aero Auto is unavailable: ${(e as Error).message}`, inputSchema: { type: 'object' as const, properties: {} } }] };
@@ -62,6 +84,7 @@ server.setRequestHandler(ListToolsRequestSchema, async () => {
 
 server.setRequestHandler(CallToolRequestSchema, async (req) => {
   try {
+    if (req.params.name === 'permission_prompt' && PERMISSION_PROMPT) return await askPermission(req.params.arguments ?? {});
     if (req.params.name === 'check_job') return toContent(await call<CallResult>(`/jobs/${encodeURIComponent(String(req.params.arguments?.job_id ?? ''))}`));
     return toContent(await call<CallResult>('/call', { name: req.params.name, arguments: req.params.arguments ?? {} }));
   } catch (e) {

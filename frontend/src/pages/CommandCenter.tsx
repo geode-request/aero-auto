@@ -10,8 +10,9 @@ import { cn, errMsg, timeAgo } from '@/lib/utils';
 import { Button, Select, Switch, Badge, Empty, Note, Code } from '@/components/ui';
 import { Markdown } from '@/components/Markdown';
 
-interface Conversation { id: string; title: string; model: string; agent_id: string | null; project_id: string | null; updated_at: string }
-interface Block { type: string; text?: string; id?: string; name?: string; input?: unknown; tool_use_id?: string; content?: unknown; is_error?: boolean; source?: { media_type?: string } }
+type Engine = 'claude_code' | 'api';
+interface Conversation { id: string; title: string; model: string; agent_id: string | null; project_id: string | null; updated_at: string; engine: Engine; claude_cwd: string | null }
+interface Block { type: string; text?: string; id?: string; name?: string; input?: unknown; tool_use_id?: string; content?: unknown; is_error?: boolean; output?: string; source?: { media_type?: string } }
 interface Msg { id: string; role: 'user' | 'assistant'; content: Block[]; text: string; model: string | null; created_at: string }
 interface Agent { id: string; name: string; model: string }
 
@@ -47,7 +48,13 @@ export default function CommandCenter() {
   const [effort, setEffort] = useState('medium');
   const [agentId, setAgentId] = useState('');
   const [useTools, setUseTools] = useState(true);
-  const [mode, setMode] = useState<'api' | 'code'>('api');
+  const [newEngine, setNewEngine] = useState<Engine>('claude_code');
+  const mode: Engine = conv?.engine ?? newEngine;
+  const setMode = async (e: Engine) => {
+    if (!conv) { setNewEngine(e); return; }
+    const { error } = await supabase.from('conversations').update({ engine: e }).eq('id', conv.id);
+    if (error) toast.error(error.message); else void reloadConvs();
+  };
   const [attachments, setAttachments] = useState<Attachment[]>([]);
   const [live, setLive] = useState<LiveTurn | null>(null);
   const [busy, setBusy] = useState(false);
@@ -72,7 +79,7 @@ export default function CommandCenter() {
   }, [messages]);
 
   const newConversation = async (projectId?: string) => {
-    const { data, error } = await supabase.from('conversations').insert({ model, agent_id: agentId || null, project_id: projectId || null }).select('id').single();
+    const { data, error } = await supabase.from('conversations').insert({ model, agent_id: agentId || null, project_id: projectId || null, engine: newEngine }).select('id').single();
     if (error) { toast.error(error.message); return null; }
     await reloadConvs();
     nav(`/command/${data.id}`);
@@ -93,11 +100,6 @@ export default function CommandCenter() {
     try {
       if (runtime.mode === 'remote') {
         await sendRemote(cid, content, text, turn, abort.current.signal);
-      } else if (mode === 'code') {
-        await rtStream<StreamEvent>('/api/claude-code', { prompt: text }, (e) => apply(turn, e), abort.current.signal);
-        // Claude Code runs are not part of the API conversation history; keep a record in the thread.
-        await supabase.from('messages').insert({ conversation_id: cid, role: 'user', content, text: `[Claude Code] ${text}` });
-        await supabase.from('messages').insert({ conversation_id: cid, role: 'assistant', content: [{ type: 'text', text: turn.text || turn.error || '(no output)' }], text: turn.text, model: 'claude-code' });
       } else {
         await rtStream<StreamEvent>('/api/chat', { conversation_id: cid, content, model, effort, use_tools: useTools, agent_id: agentId || undefined }, (e) => apply(turn, e), abort.current.signal);
       }
@@ -199,13 +201,14 @@ export default function CommandCenter() {
       <div className="flex min-w-0 flex-1 flex-col">
         <div className="flex flex-wrap items-center gap-2 border-b border-border bg-elev px-4 py-2">
           <div className="mr-auto min-w-0 truncate text-[13px] font-medium">{conv?.title ?? 'New conversation'}</div>
-          {runtime.mode === 'remote' ? <Badge tone={runtime.pc?.online ? 'success' : 'default'}>{runtime.pc?.online ? 'Remote · PC online' : 'Remote · PC offline'}</Badge> : <div className="flex items-center gap-1 rounded-md border border-border p-0.5">
-            <button onClick={() => setMode('api')} className={cn('rounded px-2 py-0.5 text-xs', mode === 'api' ? 'bg-sunken text-fg' : 'text-muted')}>Claude API</button>
-            <button onClick={() => setMode('code')} className={cn('flex items-center gap-1 rounded px-2 py-0.5 text-xs', mode === 'code' ? 'bg-sunken text-fg' : 'text-muted')}><TerminalSquare className="size-3" />Claude Code</button>
-          </div>}
-          {(mode === 'api' || runtime.mode === 'remote') && (<>
-            <Select value={agentId} onChange={(e) => setAgentId(e.target.value)} className="w-40"><option value="">No agent</option>{agents.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</Select>
-            <Select value={model} onChange={(e) => setModel(e.target.value)} className="w-44">{MODELS.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}</Select>
+          {runtime.mode === 'remote' && <Badge tone={runtime.pc?.online ? 'success' : 'default'}>{runtime.pc?.online ? 'Remote · PC online' : 'Remote · PC offline'}</Badge>}
+          <div className="flex items-center gap-1 rounded-md border border-border p-0.5" title="Claude Code runs a real Claude Code session on your PC; Claude API uses your API key">
+            <button onClick={() => void setMode('claude_code')} className={cn('flex items-center gap-1 rounded px-2 py-0.5 text-xs', mode === 'claude_code' ? 'bg-sunken text-fg' : 'text-muted')}><TerminalSquare className="size-3" />Claude Code</button>
+            <button onClick={() => void setMode('api')} className={cn('rounded px-2 py-0.5 text-xs', mode === 'api' ? 'bg-sunken text-fg' : 'text-muted')}>Claude API</button>
+          </div>
+          <Select value={agentId} onChange={(e) => setAgentId(e.target.value)} className="w-40"><option value="">No agent</option>{agents.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</Select>
+          <Select value={model} onChange={(e) => setModel(e.target.value)} className="w-44">{MODELS.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}</Select>
+          {mode === 'api' && (<>
             <Select value={effort} onChange={(e) => setEffort(e.target.value)} className="w-28" title="Effort">{EFFORTS.map((x) => <option key={x} value={x}>{x}</option>)}</Select>
             <label className="flex items-center gap-1.5 text-xs text-muted"><Switch checked={useTools} onCheckedChange={setUseTools} />Tools</label>
           </>)}
@@ -221,7 +224,7 @@ export default function CommandCenter() {
             {runtime.mode === 'remote' && <Note className="mb-4">Remote mode: messages are sent to your PC, which runs Claude and writes the reply here. {runtime.pc?.online ? 'Your PC is online.' : 'Your PC is offline right now; messages wait until it is back.'}</Note>}
             {runtime.mode === 'none' && !runtimeReady && <Note className="mb-4">The local runtime is {runtime.online ? 'not paired' : 'offline'}. Conversations are saved in Supabase, but Claude runs through the runtime on your PC. Set it up in <a className="text-accent" href={`${import.meta.env.BASE_URL}settings`}>Settings</a>, or turn on remote control there to use this site from your phone.</Note>}
             {messages.length === 0 && !live && (
-              <Empty icon={Bot} title="Start a conversation" description={mode === 'code' ? 'Claude Code runs the locally installed `claude` CLI in headless mode inside your workspace. Tools that need permission are denied in this mode.' : 'Messages stream from Claude through your local runtime. Connected MCP tools and workspace tools are available; anything that changes files or runs commands waits for your approval.'} />
+              <Empty icon={Bot} title="Start a conversation" description={mode === 'claude_code' ? `Each conversation is a real Claude Code session on your PC${conv?.claude_cwd ? ` in ${conv.claude_cwd}` : ''}. It remembers earlier messages, can read your files, and asks you in Approvals before it edits a file or runs a command.` : 'Messages go to the Claude API with your API key on your PC. Connected MCP tools and workspace tools are available; anything that changes files or runs commands waits for your approval.'} />
             )}
             {messages.map((m) => <MessageView key={m.id} m={m} results={results} />)}
             {live && <LiveView live={live} />}
@@ -237,8 +240,8 @@ export default function CommandCenter() {
             )}
             <div className="flex items-end gap-2 rounded-lg border border-border bg-sunken p-2 focus-within:border-accent">
               <input ref={fileInput} type="file" multiple hidden onChange={(e) => { void onFiles(e.target.files); e.target.value = ''; }} />
-              {(mode === 'api' || runtime.mode === 'remote') && <Button variant="ghost" size="icon-sm" onClick={() => fileInput.current?.click()} aria-label="Attach files"><Paperclip /></Button>}
-              <textarea value={input} onChange={(e) => setInput(e.target.value)} rows={1} placeholder={mode === 'code' ? 'Describe a coding task for Claude Code…' : 'Message Claude…  (Enter to send, Shift+Enter for a new line)'}
+              {mode === 'api' && <Button variant="ghost" size="icon-sm" onClick={() => fileInput.current?.click()} aria-label="Attach files"><Paperclip /></Button>}
+              <textarea value={input} onChange={(e) => setInput(e.target.value)} rows={1} placeholder={mode === 'claude_code' ? 'Ask Claude Code…  (Enter to send, Shift+Enter for a new line)' : 'Message Claude…  (Enter to send, Shift+Enter for a new line)'}
                 onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); void send(); } }}
                 className="max-h-48 min-h-8 flex-1 resize-none bg-transparent px-1 py-1.5 text-[13.5px] outline-none placeholder:text-subtle" />
               {busy ? <Button size="icon-sm" variant="secondary" onClick={stop} aria-label="Stop"><Square className="fill-current" /></Button>
@@ -292,15 +295,19 @@ function MessageView({ m, results }: { m: Msg; results: Map<string, Block> }) {
     );
   }
   const text = m.content.filter((b) => b.type === 'text').map((b) => b.text).join('');
-  const tools = m.content.filter((b) => b.type === 'tool_use').map((b) => {
-    const r = results.get(b.id!);
-    const out = r ? (typeof r.content === 'string' ? r.content : JSON.stringify(r.content)) : undefined;
-    return { id: b.id!, name: b.name!, input: b.input, output: out ?? '(no result recorded)', is_error: r?.is_error };
+  const parts = m.content.map((b, i) => {
+    if (b.type === 'text' && b.text) return <Markdown key={i}>{b.text}</Markdown>;
+    if (b.type === 'cc_tool') return <ToolCard key={i} t={{ id: b.id ?? String(i), name: b.name ?? 'tool', input: b.input, output: b.output ?? '(no result recorded)', is_error: b.is_error }} />;
+    if (b.type === 'tool_use') {
+      const r = results.get(b.id!);
+      const out = r ? (typeof r.content === 'string' ? r.content : JSON.stringify(r.content)) : undefined;
+      return <ToolCard key={i} t={{ id: b.id!, name: b.name!, input: b.input, output: out ?? '(no result recorded)', is_error: r?.is_error }} />;
+    }
+    return null;
   });
   return (
     <div className="mb-5 animate-in">
-      {text && <Markdown>{text}</Markdown>}
-      {tools.map((t) => <ToolCard key={t.id} t={t} />)}
+      {parts}
       {text && <div className="mt-1 flex items-center gap-3"><CopyBtn text={text} />{m.model && <span className="text-[11px] text-subtle">{m.model}</span>}</div>}
     </div>
   );

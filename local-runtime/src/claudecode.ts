@@ -18,36 +18,85 @@ export function claudeCodeVersion(): Promise<string | null> {
   });
 }
 
-/**
- * MCP config that gives a headless Claude Code run exactly one server: the Aero bridge.
- * Its tools are pre-allowed here because Aero enforces its own approvals for anything
- * that writes or runs; Claude Code's built-in tools keep their default (denied) state.
- */
-/** With shell:true on Windows, arguments are joined unquoted; quote ones with spaces. */
+/** With shell:true on Windows, arguments are joined unquoted; quote ones with spaces. Only pass simple values. */
 const winQuote = (args: string[]) => (process.platform === 'win32' ? args.map((a) => (/\s/.test(a) ? `"${a}"` : a)) : args);
 
-function aeroMcpArgs(): string[] {
-  const bridge = path.join(RUNTIME_ROOT, 'dist', 'mcp-bridge.js');
-  if (!fs.existsSync(bridge)) return [];
-  const file = path.join(config.dataDir, 'claude-mcp.json');
-  fs.writeFileSync(file, JSON.stringify({ mcpServers: { aero: { command: process.execPath, args: [bridge] } } }));
-  return ['--strict-mcp-config', '--mcp-config', file, '--allowedTools', 'mcp__aero'];
+/** Kill the CLI and everything it started (on Windows the direct child is only cmd.exe). */
+function killTree(child: ReturnType<typeof spawn>) {
+  if (process.platform === 'win32' && child.pid) spawn('taskkill', ['/pid', String(child.pid), '/T', '/F'], { windowsHide: true }).on('error', () => {});
+  else child.kill();
 }
 
-export async function runClaudeCode(id: string, prompt: string, cwd: string | undefined, emit: (e: StreamEvent) => void, signal?: AbortSignal, opts: { aeroTools?: boolean } = {}) {
+/**
+ * MCP config that gives a headless Claude Code run exactly one server: the Aero bridge.
+ * Its tools are pre-allowed because Aero enforces its own approvals for anything that
+ * writes or runs. With `permissionPrompt`, the bridge also offers the tool Claude Code asks
+ * before using its own Edit/Write/Bash tools; that turns into an Aero approval.
+ */
+function aeroMcpArgs(runId: string, opts: { permissionPrompt?: boolean; taskId?: string }): { args: string[]; file?: string } {
+  const bridge = path.join(RUNTIME_ROOT, 'dist', 'mcp-bridge.js');
+  if (!fs.existsSync(bridge)) return { args: [] };
+  const file = path.join(config.dataDir, `claude-mcp-${runId.replace(/[^\w-]/g, '')}.json`);
+  const env: Record<string, string> = {};
+  if (opts.permissionPrompt) env.AERO_PERMISSION_PROMPT = '1';
+  if (opts.taskId) env.AERO_TASK_ID = opts.taskId;
+  fs.writeFileSync(file, JSON.stringify({ mcpServers: { aero: { command: process.execPath, args: [bridge], env } } }));
+  const args = ['--strict-mcp-config', '--mcp-config', file, '--allowedTools', 'mcp__aero'];
+  if (opts.permissionPrompt) args.push('--permission-prompt-tool', 'mcp__aero__permission_prompt');
+  return { args, file };
+}
+
+export interface ClaudeRunOptions {
+  /** give the run Aero's MCP tools */
+  aeroTools?: boolean;
+  /** route Claude Code's own permission prompts (Edit, Write, Bash...) to Aero approvals */
+  permissionPrompt?: boolean;
+  taskId?: string;
+  /** start a new session with this id, or resume it */
+  sessionId?: string;
+  resume?: boolean;
+  /** extra system prompt text (passed via a file, never on the command line) */
+  appendSystemPrompt?: string;
+  model?: string;
+}
+
+export async function runClaudeCode(id: string, prompt: string, cwd: string | undefined, emit: (e: StreamEvent) => void, signal?: AbortSignal, opts: ClaudeRunOptions = {}) {
   const dir = resolveSafe(cwd || config.workspaceRoots[0]);
   const controller = track(`cc:${id}`, 'Claude Code session', signal);
-  await logActivity('agent', 'claude_code', `Claude Code: ${prompt.slice(0, 120)}`, { cwd: dir });
-  // Default permission mode: in print mode, tools that need permission are denied rather than run.
-  const args = ['-p', '--output-format', 'stream-json', '--verbose', ...(opts.aeroTools ? aeroMcpArgs() : [])];
+  await logActivity('agent', 'claude_code', `Claude Code: ${prompt.slice(0, 120)}`, { cwd: dir, session_id: opts.sessionId });
+  const temp: string[] = [];
+  // Default permission mode: anything that needs permission is denied, unless a
+  // permission prompt tool (Aero approvals) is given.
+  const args = ['-p', '--output-format', 'stream-json', '--verbose'];
+  if (opts.aeroTools || opts.permissionPrompt) {
+    const m = aeroMcpArgs(id, opts);
+    args.push(...m.args);
+    if (m.file) temp.push(m.file);
+  }
+  if (opts.sessionId) {
+    if (!/^[0-9a-f-]{36}$/i.test(opts.sessionId)) throw new Error('Invalid session id');
+    args.push(opts.resume ? '--resume' : '--session-id', opts.sessionId);
+  }
+  if (opts.model && /^[a-z0-9.-]+$/i.test(opts.model)) args.push('--model', opts.model);
+  if (opts.appendSystemPrompt) {
+    const f = path.join(config.dataDir, `claude-system-${id.replace(/[^\w-]/g, '')}.md`);
+    fs.writeFileSync(f, opts.appendSystemPrompt);
+    temp.push(f);
+    args.push('--append-system-prompt-file', f);
+  }
   const child = spawn(config.claudeCodeCommand, winQuote(args), {
     cwd: dir, shell: process.platform === 'win32', windowsHide: true,
+    // Permission prompts wait for a human, so let MCP calls run long (approvals expire after 30 min).
+    env: { ...process.env, MCP_TOOL_TIMEOUT: String(31 * 60_000) },
   });
   child.stdin.write(prompt);
   child.stdin.end();
-  controller.signal.addEventListener('abort', () => child.kill(), { once: true });
+  const onAbort = () => killTree(child);
+  if (controller.signal.aborted) onAbort();
+  controller.signal.addEventListener('abort', onAbort, { once: true });
   let buf = '';
   let finalText = '';
+  let isError = false;
   child.stdout.on('data', (d: Buffer) => {
     buf += d.toString();
     let nl: number;
@@ -71,6 +120,7 @@ export async function runClaudeCode(id: string, prompt: string, cwd: string | un
           }
         } else if (ev.type === 'result') {
           finalText = ev.result ?? '';
+          isError = Boolean(ev.is_error);
           if (ev.is_error) emit({ type: 'error', message: finalText || 'Claude Code reported an error' });
         }
       } catch { /* non-JSON line */ }
@@ -78,11 +128,18 @@ export async function runClaudeCode(id: string, prompt: string, cwd: string | un
   });
   let stderr = '';
   child.stderr.on('data', (d: Buffer) => { stderr += d.toString(); });
+  const cleanup = () => {
+    untrack(`cc:${id}`);
+    controller.signal.removeEventListener('abort', onAbort);
+    for (const f of temp) fs.rm(f, { force: true }, () => {});
+  };
   return new Promise<string>((resolve, reject) => {
-    child.on('error', (e) => { untrack(`cc:${id}`); reject(new Error(`Could not start Claude Code (${config.claudeCodeCommand}): ${e.message}`)); });
+    child.on('error', (e) => { cleanup(); reject(new Error(`Could not start Claude Code (${config.claudeCodeCommand}): ${e.message}`)); });
     child.on('close', (code) => {
-      untrack(`cc:${id}`);
-      if (code !== 0 && !finalText) reject(new Error(stderr.trim() || `Claude Code exited with code ${code}`));
+      cleanup();
+      if (controller.signal.aborted) reject(new Error('Cancelled'));
+      else if (isError) reject(new Error(finalText || stderr.trim() || 'Claude Code reported an error'));
+      else if (code !== 0 && !finalText) reject(new Error(stderr.trim() || `Claude Code exited with code ${code}`));
       else resolve(finalText);
     });
   });
@@ -99,7 +156,7 @@ export async function claudeCodeComplete(prompt: string, opts: { system?: string
   const child = spawn(config.claudeCodeCommand, winQuote(args), { cwd: config.workspaceRoots[0], shell: process.platform === 'win32', windowsHide: true });
   child.stdin.write(opts.system ? `${opts.system}\n\n${prompt}` : prompt);
   child.stdin.end();
-  const onAbort = () => child.kill();
+  const onAbort = () => killTree(child);
   opts.signal.addEventListener('abort', onAbort, { once: true });
   let out = ''; let err = '';
   child.stdout.on('data', (d: Buffer) => { out += d.toString(); });
