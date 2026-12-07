@@ -3,7 +3,7 @@
 import { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { Link, useLocation, type LinkProps } from 'react-router-dom';
 import { useTheme } from '@/components/layout/AppShell';
-import { sfx, setSoundsOn, useSoundsOn } from '@/lib/sfx';
+import { menuSounds, sfx, setSoundsOn, useSoundsOn } from '@/lib/sfx';
 import {
   ArrowRight, Bot, Check, ChevronDown, ChevronRight, CircleHelp, Lock, MessageSquare, Monitor, Moon, Plug, ShieldCheck, Smartphone,
   Sun, Tag, Volume2, VolumeX, Maximize, Minimize, Play, Workflow, CalendarClock, Sparkles, Code, Laptop, Link2,
@@ -93,21 +93,6 @@ function SoundButton({ className }: { className?: string }) {
     </button>
   );
 }
-
-/** Sound for every link and button inside a menu: a soft tick on mouse hover, a click on press. */
-const menuSounds = {
-  onPointerOver(e: React.PointerEvent) {
-    if (e.pointerType !== 'mouse') return;
-    const el = (e.target as HTMLElement).closest('a,button');
-    const from = (e.relatedTarget as HTMLElement | null)?.closest?.('a,button');
-    if (el && el !== from) sfx.hover();
-  },
-  onClickCapture(e: React.MouseEvent) {
-    const el = (e.target as HTMLElement).closest<HTMLElement>('a,button');
-    if (!el || el.dataset.sfx === 'none') return;
-    if (el.dataset.sfx === 'toggle') sfx.toggle(); else sfx.click();
-  },
-};
 
 function SiteHeader({ scrolled, active, open, setOpen }: { scrolled: boolean; active: string | null; open: boolean; setOpen: (v: boolean) => void }) {
   const session = useSignedIn();

@@ -57,6 +57,28 @@ function play(notes: Note[], gesture: boolean) {
   }
 }
 
+const TARGET = 'a,button,[role="menuitem"],[role="tab"],[role="switch"],summary';
+
+/** Click sound for every link/button inside an element. data-sfx="none" skips one, data-sfx="toggle" uses the switch sound. */
+export const clickSounds = {
+  onClickCapture(e: React.MouseEvent) {
+    const el = (e.target as HTMLElement).closest<HTMLElement>(TARGET);
+    if (!el || el.dataset.sfx === 'none' || (el as HTMLButtonElement).disabled) return;
+    if (el.dataset.sfx === 'toggle' || el.getAttribute('role') === 'switch') sfx.toggle(); else sfx.click();
+  },
+};
+
+/** For menus: click sounds plus a soft tick when the mouse moves onto an item. */
+export const menuSounds = {
+  ...clickSounds,
+  onPointerOver(e: React.PointerEvent) {
+    if (e.pointerType !== 'mouse') return;
+    const el = (e.target as HTMLElement).closest(TARGET);
+    const from = (e.relatedTarget as HTMLElement | null)?.closest?.(TARGET);
+    if (el && el !== from) sfx.hover();
+  },
+};
+
 export const sfx = {
   /** very soft tick when the pointer moves onto a menu item */
   hover() {

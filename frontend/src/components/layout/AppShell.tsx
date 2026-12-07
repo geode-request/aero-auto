@@ -4,10 +4,11 @@ import * as Dropdown from '@radix-ui/react-dropdown-menu';
 import {
   LayoutDashboard, Terminal as TerminalIcon, Bot, Activity, MessagesSquare, Workflow, CalendarClock, History,
   Plug, Wrench, Server, FolderKanban, Files, SquareTerminal, Radio, ShieldCheck, Settings, OctagonX, Bell,
-  Menu, Sun, Moon, LogOut, Globe, Play, ShieldAlert, Check, X, ChevronsLeft, ChevronDown, ListChecks, CircleCheck, UserRound,
+  Menu, Sun, Moon, LogOut, Globe, Volume2, VolumeX, Play, ShieldAlert, Check, X, ChevronsLeft, ChevronDown, ListChecks, CircleCheck, UserRound,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { supabase } from '@/lib/supabase';
+import { clickSounds, menuSounds, setSoundsOn, sfx, useSoundsOn } from '@/lib/sfx';
 import { rt } from '@/lib/runtime';
 import { useRuntime, useTable, refreshRuntime, useSession } from '@/lib/hooks';
 import { useSetupSteps } from '@/lib/setup';
@@ -226,7 +227,7 @@ function Notifications() {
         </Button>
       </Dropdown.Trigger>
       <Dropdown.Portal>
-        <Dropdown.Content align="end" sideOffset={6} className="z-50 w-80 rounded-lg border border-border bg-elev p-1 shadow-xl animate-in">
+        <Dropdown.Content {...menuSounds} align="end" sideOffset={6} className="z-50 w-80 rounded-lg border border-border bg-elev p-1 shadow-xl animate-in">
           <div className="flex items-center justify-between px-2 py-1.5 text-xs font-semibold">Notifications
             {unread > 0 && <button className="text-xs font-normal text-accent" onClick={markAll}>Mark all read</button>}
           </div>
@@ -276,6 +277,7 @@ function AccountMenu({ theme, setTheme }: { theme: 'dark' | 'light'; setTheme: (
   const { session } = useSession();
   const nav = useNavigate();
   const email = session?.user.email ?? '';
+  const soundsOn = useSoundsOn();
   const item = 'flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-[13px] text-muted outline-none data-[highlighted]:bg-sunken data-[highlighted]:text-fg';
   return (
     <Dropdown.Root>
@@ -285,10 +287,11 @@ function AccountMenu({ theme, setTheme }: { theme: 'dark' | 'light'; setTheme: (
         </button>
       </Dropdown.Trigger>
       <Dropdown.Portal>
-        <Dropdown.Content align="end" sideOffset={6} className="z-50 w-60 rounded-lg border border-border bg-elev p-1 shadow-xl animate-in">
+        <Dropdown.Content {...menuSounds} align="end" sideOffset={6} className="z-50 w-60 rounded-lg border border-border bg-elev p-1 shadow-xl animate-in">
           <div className="truncate px-2 py-1.5 text-xs text-subtle">{email}</div>
           <Dropdown.Separator className="my-1 h-px bg-border" />
-          <Dropdown.Item className={item} onSelect={() => setTheme(theme === 'dark' ? 'light' : 'dark')}>{theme === 'dark' ? <Sun className="size-4" /> : <Moon className="size-4" />}{theme === 'dark' ? 'Light theme' : 'Dark theme'}</Dropdown.Item>
+          <Dropdown.Item className={item} data-sfx="toggle" onSelect={() => setTheme(theme === 'dark' ? 'light' : 'dark')}>{theme === 'dark' ? <Sun className="size-4" /> : <Moon className="size-4" />}{theme === 'dark' ? 'Light theme' : 'Dark theme'}</Dropdown.Item>
+          <Dropdown.Item className={item} data-sfx="none" onSelect={(e) => { e.preventDefault(); setSoundsOn(!soundsOn); if (!soundsOn) sfx.toggle(); }}>{soundsOn ? <Volume2 className="size-4" /> : <VolumeX className="size-4" />}{soundsOn ? 'Sounds on' : 'Sounds off'}<span className="ml-auto text-[11px] text-subtle">{soundsOn ? 'click to mute' : 'click to turn on'}</span></Dropdown.Item>
           <Dropdown.Item className={item} onSelect={() => nav('/setup')}><ListChecks className="size-4" />Setup guide</Dropdown.Item>
           <Dropdown.Item className={item} onSelect={() => nav('/settings')}><Settings className="size-4" />Settings</Dropdown.Item>
           <Dropdown.Item className={item} onSelect={() => nav('/home')}><Globe className="size-4" />Website &amp; pricing</Dropdown.Item>
@@ -315,7 +318,7 @@ export function AppShell() {
   useEffect(() => { document.title = title ? `${title} · Aero Auto` : 'Aero Auto'; }, [title]);
   return (
     <div className="flex h-full">
-      <aside className={cn('hidden shrink-0 flex-col border-r border-border bg-elev transition-[width] md:flex', collapsed ? 'w-[60px]' : 'w-[232px]')}>
+      <aside {...menuSounds} className={cn('hidden shrink-0 flex-col border-r border-border bg-elev transition-[width] md:flex', collapsed ? 'w-[60px]' : 'w-[232px]')}>
         <div className={cn('flex h-12 items-center border-b border-border px-3', collapsed ? 'justify-center' : 'justify-between')}>
           <Logo compact={collapsed} />
           {!collapsed && <Button variant="ghost" size="icon-sm" onClick={() => setCollapsed(true)} aria-label="Collapse sidebar"><ChevronsLeft /></Button>}
@@ -325,9 +328,9 @@ export function AppShell() {
         <Sidebar collapsed={collapsed} />
       </aside>
       {mobile && (
-        <div className="fixed inset-0 z-40 md:hidden" onClick={() => setMobile(false)}>
+        <div className="fixed inset-0 z-40 md:hidden" onClick={() => { sfx.close(); setMobile(false); }}>
           <div className="absolute inset-0 bg-black/50" />
-          <aside className="absolute inset-y-0 left-0 flex w-64 flex-col border-r border-border bg-elev" onClick={(e) => e.stopPropagation()}>
+          <aside {...menuSounds} className="absolute inset-y-0 left-0 flex w-64 flex-col border-r border-border bg-elev" onClick={(e) => e.stopPropagation()}>
             <div className="flex h-12 items-center border-b border-border px-3"><Logo /></div>
             <SetupCard collapsed={false} onNavigate={() => setMobile(false)} />
             <Sidebar collapsed={false} onNavigate={() => setMobile(false)} />
@@ -335,8 +338,8 @@ export function AppShell() {
         </div>
       )}
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="flex h-12 shrink-0 items-center gap-1.5 border-b border-border bg-elev px-2 sm:gap-2 sm:px-3">
-          <Button variant="ghost" size="icon" className="-ml-1 md:hidden" onClick={() => setMobile(true)} aria-label="Open menu"><Menu /></Button>
+        <header {...menuSounds} className="flex h-12 shrink-0 items-center gap-1.5 border-b border-border bg-elev px-2 sm:gap-2 sm:px-3">
+          <Button variant="ghost" size="icon" data-sfx="none" className="-ml-1 md:hidden" onClick={() => { sfx.open(); setMobile(true); }} aria-label="Open menu"><Menu /></Button>
           <img src={`${import.meta.env.BASE_URL}logo.png`} alt="" className="size-7 md:hidden" />
           <div className="min-w-0 flex-1 truncate text-[13px] font-semibold max-[420px]:hidden">{title}</div>
           <div className="flex-1 min-[421px]:hidden" />
@@ -347,7 +350,7 @@ export function AppShell() {
           <EmergencyStop />
           <AccountMenu theme={theme} setTheme={setTheme} />
         </header>
-        <main className="min-h-0 flex-1 overflow-y-auto">
+        <main {...clickSounds} className="min-h-0 flex-1 overflow-y-auto">
           <Outlet />
         </main>
       </div>
