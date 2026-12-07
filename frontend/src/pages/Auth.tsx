@@ -1,11 +1,20 @@
 import { useEffect, useState } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
+import { ArrowLeft, Check, ShieldCheck, Smartphone, TerminalSquare } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { Button, Input, Field, ErrorNote, Note } from '@/components/ui';
 
 type Mode = 'signin' | 'signup' | 'reset' | 'update';
 
+const POINTS = [
+  { icon: TerminalSquare, text: 'Chat with Claude or run full Claude Code sessions' },
+  { icon: Smartphone, text: 'Control your PC from your phone' },
+  { icon: ShieldCheck, text: 'Risky actions always wait for your approval' },
+];
+
 export default function AuthPage() {
-  const [mode, setMode] = useState<Mode>(() => (window.location.hash.includes('type=recovery') ? 'update' : 'signin'));
+  const [params] = useSearchParams();
+  const [mode, setMode] = useState<Mode>(() => (window.location.hash.includes('type=recovery') ? 'update' : params.has('signup') ? 'signup' : 'signin'));
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
@@ -16,6 +25,18 @@ export default function AuthPage() {
     const { data } = supabase.auth.onAuthStateChange((e) => { if (e === 'PASSWORD_RECOVERY') setMode('update'); });
     return () => data.subscription.unsubscribe();
   }, []);
+
+  const titles: Record<Mode, string> = { signin: 'Welcome back', signup: 'Create your account', reset: 'Reset your password', update: 'Choose a new password' };
+  const subtitles: Record<Mode, string> = {
+    signin: 'Sign in to your Aero Auto account.',
+    signup: 'Free to use. Then connect your PC in a few minutes.',
+    reset: 'We\'ll email you a link to set a new password.',
+    update: 'Pick a new password for your account.',
+  };
+  const actions: Record<Mode, string> = { signin: 'Sign in', signup: 'Create account', reset: 'Send reset link', update: 'Save password' };
+  useEffect(() => { document.title = `${actions[mode]} · Aero Auto`; });
+
+  const switchMode = (m: Mode) => { setMode(m); setError(null); setInfo(null); };
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -43,32 +64,68 @@ export default function AuthPage() {
     } finally { setBusy(false); }
   };
 
-  const titles: Record<Mode, string> = { signin: 'Sign in', signup: 'Create your account', reset: 'Reset password', update: 'Choose a new password' };
   return (
-    <div className="grid h-full place-items-center bg-bg p-4">
-      <div className="w-full max-w-[360px] animate-in">
-        <div className="mb-8 flex items-center justify-center gap-2.5">
-          <img src={`${import.meta.env.BASE_URL}logo.png`} alt="" className="size-11" />
-          <div className="text-base font-semibold tracking-[0.16em]">AERO <span className="text-muted">AUTO</span></div>
+    <div className="grid h-full overflow-y-auto bg-bg lg:grid-cols-[1fr_1.1fr]">
+      {/* brand panel (large screens) */}
+      <aside className="relative hidden overflow-hidden border-r border-border bg-elev lg:flex lg:flex-col lg:justify-between lg:p-10">
+        <div className="absolute inset-0 bg-[radial-gradient(60%_50%_at_30%_20%,var(--accent-soft),transparent)]" />
+        <Link to="/" className="relative flex items-center gap-2.5">
+          <img src={`${import.meta.env.BASE_URL}logo.png`} alt="" className="size-9" />
+          <span className="text-[13px] font-semibold tracking-[0.16em]">AERO <span className="text-muted">AUTO</span></span>
+        </Link>
+        <div className="relative max-w-md">
+          <h2 className="text-3xl font-semibold leading-tight tracking-tight">Your AI operations center, running on your own PC.</h2>
+          <ul className="mt-8 space-y-4">
+            {POINTS.map((p) => (
+              <li key={p.text} className="flex items-center gap-3 text-[14px] text-muted">
+                <span className="grid size-9 shrink-0 place-items-center rounded-lg border border-border bg-sunken"><p.icon className="size-4 text-accent" /></span>{p.text}
+              </li>
+            ))}
+          </ul>
         </div>
-        <div className="rounded-xl border border-border bg-elev p-6">
-          <h1 className="text-[15px] font-semibold">{titles[mode]}</h1>
-          <p className="mt-1 text-xs text-muted">AI operating system for agents, workflows and MCP tools.</p>
-          <form onSubmit={submit} className="mt-5 space-y-3">
-            {mode !== 'update' && <Field label="Email"><Input type="email" autoComplete="email" required value={email} onChange={(e) => setEmail(e.target.value)} /></Field>}
+        <div className="relative flex gap-5 text-[12.5px] text-subtle">
+          <span className="flex items-center gap-1.5"><Check className="size-3.5 text-success" />No API key needed</span>
+          <span className="flex items-center gap-1.5"><Check className="size-3.5 text-success" />Free to self-host</span>
+        </div>
+      </aside>
+
+      {/* form */}
+      <main className="flex min-h-full flex-col p-5 sm:p-8">
+        <Link to="/" className="flex w-fit items-center gap-1.5 text-[13px] text-muted hover:text-fg"><ArrowLeft className="size-4" />Home</Link>
+        <div className="m-auto w-full max-w-[380px] animate-in py-10">
+          <Link to="/" className="mb-8 flex items-center justify-center gap-2.5 lg:hidden">
+            <img src={`${import.meta.env.BASE_URL}logo.png`} alt="" className="size-11" />
+            <span className="text-base font-semibold tracking-[0.16em]">AERO <span className="text-muted">AUTO</span></span>
+          </Link>
+          <h1 className="text-2xl font-semibold tracking-tight">{titles[mode]}</h1>
+          <p className="mt-1.5 text-[13.5px] text-muted">{subtitles[mode]}</p>
+
+          {(mode === 'signin' || mode === 'signup') && (
+            <div className="mt-6 grid grid-cols-2 rounded-lg border border-border bg-sunken p-1 text-[13px]">
+              {(['signin', 'signup'] as const).map((m) => (
+                <button key={m} type="button" onClick={() => switchMode(m)}
+                  className={`rounded-md py-1.5 font-medium transition-colors ${mode === m ? 'bg-elev text-fg shadow-sm' : 'text-muted hover:text-fg'}`}>
+                  {m === 'signin' ? 'Sign in' : 'Sign up'}
+                </button>
+              ))}
+            </div>
+          )}
+
+          <form onSubmit={submit} className="mt-6 space-y-3.5">
+            {mode !== 'update' && <Field label="Email"><Input type="email" autoComplete="email" required value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@example.com" /></Field>}
             {mode !== 'reset' && <Field label="Password" hint={mode !== 'signin' ? 'at least 8 characters' : undefined}><Input type="password" autoComplete={mode === 'signin' ? 'current-password' : 'new-password'} minLength={mode === 'signin' ? undefined : 8} required value={password} onChange={(e) => setPassword(e.target.value)} /></Field>}
+            {mode === 'signin' && <div className="flex justify-end"><button type="button" className="text-xs text-muted hover:text-fg" onClick={() => switchMode('reset')}>Forgot password?</button></div>}
             {error && <ErrorNote>{error}</ErrorNote>}
             {info && <Note>{info}</Note>}
-            <Button type="submit" className="w-full" size="lg" loading={busy}>{titles[mode]}</Button>
+            <Button type="submit" className="w-full" size="lg" loading={busy}>{actions[mode]}</Button>
           </form>
-          <div className="mt-4 flex justify-between text-xs text-muted">
-            {mode === 'signin' ? (<>
-              <button className="hover:text-fg" onClick={() => setMode('reset')}>Forgot password?</button>
-              <button className="hover:text-fg" onClick={() => setMode('signup')}>Create account</button>
-            </>) : <button className="hover:text-fg" onClick={() => setMode('signin')}>Back to sign in</button>}
-          </div>
+
+          {(mode === 'reset' || mode === 'update') && (
+            <button className="mt-4 text-xs text-muted hover:text-fg" onClick={() => switchMode('signin')}>Back to sign in</button>
+          )}
+          {mode === 'signup' && <p className="mt-5 text-center text-[12px] text-subtle">Free plan. No card needed. <Link to="/pricing" className="underline underline-offset-2 hover:text-fg">See pricing</Link></p>}
         </div>
-      </div>
+      </main>
     </div>
   );
 }

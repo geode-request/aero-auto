@@ -8,6 +8,7 @@ import { supabaseConfigured } from '@/lib/supabase';
 import { AppShell, useTheme } from '@/components/layout/AppShell';
 import { Spinner } from '@/components/ui';
 import AuthPage from '@/pages/Auth';
+import { Home, Pricing, SignedInContext } from '@/pages/Site';
 
 const Dashboard = lazy(() => import('@/pages/Dashboard'));
 const CommandCenter = lazy(() => import('@/pages/CommandCenter'));
@@ -36,11 +37,24 @@ function App() {
     return <div className="grid h-full place-items-center p-6 text-center text-sm text-muted">Supabase is not configured. Copy <code>frontend/.env.example</code> to <code>frontend/.env.local</code> and fill in the publishable key.</div>;
   }
   if (loading) return <div className="grid h-full place-items-center"><Spinner /></div>;
-  if (!session) return <AuthPage />;
+  if (!session) {
+    return (
+      <SignedInContext.Provider value={false}>
+        <Routes>
+          <Route index element={<Home />} />
+          <Route path="pricing" element={<Pricing />} />
+          <Route path="login" element={<AuthPage />} />
+          <Route path="*" element={<Navigate to="/login" replace />} />
+        </Routes>
+      </SignedInContext.Provider>
+    );
+  }
   return (
-    <>
+    <SignedInContext.Provider value>
       <Suspense fallback={<div className="grid h-full place-items-center"><Spinner /></div>}>
         <Routes>
+          <Route path="home" element={<Home />} />
+          <Route path="pricing" element={<Pricing />} />
           <Route element={<AppShell />}>
             <Route index element={<Dashboard />} />
             <Route path="command" element={<CommandCenter />} />
@@ -67,7 +81,7 @@ function App() {
           </Route>
         </Routes>
       </Suspense>
-    </>
+    </SignedInContext.Provider>
   );
 }
 

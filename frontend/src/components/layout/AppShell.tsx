@@ -4,7 +4,7 @@ import * as Dropdown from '@radix-ui/react-dropdown-menu';
 import {
   LayoutDashboard, Terminal as TerminalIcon, Bot, Activity, MessagesSquare, Workflow, CalendarClock, History,
   Plug, Wrench, Server, FolderKanban, Files, SquareTerminal, Radio, ShieldCheck, Settings, OctagonX, Bell,
-  Menu, Sun, Moon, LogOut, Play, ShieldAlert, Check, X, ChevronsLeft, ChevronDown, ListChecks, CircleCheck, UserRound,
+  Menu, Sun, Moon, LogOut, Globe, Play, ShieldAlert, Check, X, ChevronsLeft, ChevronDown, ListChecks, CircleCheck, UserRound,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { supabase } from '@/lib/supabase';
@@ -291,6 +291,7 @@ function AccountMenu({ theme, setTheme }: { theme: 'dark' | 'light'; setTheme: (
           <Dropdown.Item className={item} onSelect={() => setTheme(theme === 'dark' ? 'light' : 'dark')}>{theme === 'dark' ? <Sun className="size-4" /> : <Moon className="size-4" />}{theme === 'dark' ? 'Light theme' : 'Dark theme'}</Dropdown.Item>
           <Dropdown.Item className={item} onSelect={() => nav('/setup')}><ListChecks className="size-4" />Setup guide</Dropdown.Item>
           <Dropdown.Item className={item} onSelect={() => nav('/settings')}><Settings className="size-4" />Settings</Dropdown.Item>
+          <Dropdown.Item className={item} onSelect={() => nav('/home')}><Globe className="size-4" />Website &amp; pricing</Dropdown.Item>
           <Dropdown.Separator className="my-1 h-px bg-border" />
           <Dropdown.Item className={item} onSelect={() => void supabase.auth.signOut()}><LogOut className="size-4" />Sign out</Dropdown.Item>
         </Dropdown.Content>
