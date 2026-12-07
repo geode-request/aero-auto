@@ -1,10 +1,11 @@
 // Public website: home page, pricing, shared header/footer. Shown to signed-out visitors
 // (and at /home and /pricing when signed in).
 import { createContext, useContext, useEffect, useRef, useState } from 'react';
-import { Link, useLocation } from 'react-router-dom';
+import { Link, useLocation, type LinkProps } from 'react-router-dom';
+import { useTheme } from '@/components/layout/AppShell';
 import {
-  ArrowRight, Bot, Check, ChevronDown, Lock, MessageSquare, Menu, Monitor, Plug, ShieldCheck, Smartphone,
-  Workflow, X, CalendarClock, Sparkles, Code, Laptop, Link2,
+  ArrowRight, Bot, Check, ChevronDown, ChevronRight, CircleHelp, Lock, MessageSquare, Monitor, Moon, Plug, ShieldCheck, Smartphone,
+  Sun, Tag, Workflow, CalendarClock, Sparkles, Code, Laptop, Link2,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
@@ -38,9 +39,17 @@ export const SignedInContext = createContext(false);
 const useSignedIn = () => useContext(SignedInContext);
 const useHomePath = () => (useSignedIn() ? '/home' : '/');
 /** Section anchors ("#faq") go to the home page's section; other paths are plain routes. */
-function SiteLink({ to, ...rest }: { to: string; className?: string; onClick?: () => void; children: React.ReactNode }) {
+function SiteLink({ to, onClick, ...rest }: Omit<LinkProps, 'to'> & { to: string }) {
   const home = useHomePath();
-  return <Link to={to.startsWith('#') ? { pathname: home, hash: to } : to} {...rest} />;
+  const { pathname } = useLocation();
+  if (!to.startsWith('#')) return <Link to={to} onClick={onClick} {...rest} />;
+  return (
+    <Link to={{ pathname: home, hash: to }} {...rest} onClick={(e) => {
+      onClick?.(e);
+      // Clicking the section you're already linked to doesn't change the URL, so scroll here too.
+      if (pathname === home) document.getElementById(to.slice(1))?.scrollIntoView({ behavior: 'smooth' });
+    }} />
+  );
 }
 
 function Brand() {
@@ -53,39 +62,96 @@ function Brand() {
   );
 }
 
-const NAV_LINKS: [string, string][] = [['#features', 'Features'], ['#how', 'How it works'], ['/pricing', 'Pricing'], ['#faq', 'FAQ']];
+/** Top menu. `spy` is the home-page section that marks the item active while it's on screen. */
+const NAV: { to: string; label: string; hint: string; icon: typeof Sparkles; spy: string }[] = [
+  { to: '#features', label: 'Features', hint: 'What Aero can do', icon: Sparkles, spy: 'features' },
+  { to: '#how', label: 'How it works', hint: 'Set up in about ten minutes', icon: Workflow, spy: 'how' },
+  { to: '#security', label: 'Security', hint: 'You stay in charge', icon: ShieldCheck, spy: 'security' },
+  { to: '/pricing', label: 'Pricing', hint: 'Free to self-host', icon: Tag, spy: 'pricing' },
+  { to: '#faq', label: 'FAQ', hint: 'Questions, answered', icon: CircleHelp, spy: 'faq' },
+];
 
-function SiteHeader() {
-  const session = useSignedIn();
-  const [open, setOpen] = useState(false);
-  const { pathname, hash } = useLocation();
-  useEffect(() => setOpen(false), [pathname, hash]);
-  const appLink = session ? '/' : '/login';
+function ThemeButton({ className }: { className?: string }) {
+  const { theme, setTheme } = useTheme();
+  const dark = theme === 'dark';
   return (
-    <header className="sticky top-0 z-30 border-b border-border/60 bg-bg/80 backdrop-blur-md">
-      <div className="mx-auto flex h-14 max-w-6xl items-center gap-6 px-5">
-        <Brand />
-        <nav className="hidden items-center gap-5 text-[13px] text-muted md:flex">
-          {NAV_LINKS.map(([to, label]) => <SiteLink key={to} to={to} className="hover:text-fg">{label}</SiteLink>)}
-        </nav>
-        <div className="ml-auto hidden items-center gap-2 md:flex">
-          {session ? <Link to="/" className={btn('primary')}>Open app<ArrowRight className="size-3.5" /></Link> : (<>
-            <Link to="/login" className={btn('ghost')}>Sign in</Link>
-            <Link to="/login?signup" className={btn('primary')}>Get started</Link>
-          </>)}
-        </div>
-        <button className="ml-auto grid size-9 place-items-center rounded-md text-muted hover:text-fg md:hidden" onClick={() => setOpen(!open)} aria-label="Menu">{open ? <X className="size-5" /> : <Menu className="size-5" />}</button>
-      </div>
-      {open && (
-        <div className="border-t border-border bg-elev px-5 py-3 md:hidden">
-          {NAV_LINKS.map(([to, label]) => <SiteLink key={to} to={to} onClick={() => setOpen(false)} className="block py-2 text-[14px] text-muted">{label}</SiteLink>)}
-          <div className="mt-2 flex gap-2">
-            {!session && <Link to="/login" className={cn(btn('outline'), 'flex-1 justify-center')}>Sign in</Link>}
-            <Link to={session ? appLink : '/login?signup'} className={cn(btn('primary'), 'flex-1 justify-center')}>{session ? 'Open app' : 'Get started'}</Link>
+    <button type="button" onClick={() => setTheme(dark ? 'light' : 'dark')} aria-label={dark ? 'Switch to light theme' : 'Switch to dark theme'} title={dark ? 'Light theme' : 'Dark theme'}
+      className={cn('grid size-9 place-items-center rounded-lg text-muted transition-colors hover:bg-sunken hover:text-fg', className)}>
+      {dark ? <Sun className="size-[18px]" /> : <Moon className="size-[18px]" />}
+    </button>
+  );
+}
+
+function SiteHeader({ scrolled, active, open, setOpen }: { scrolled: boolean; active: string | null; open: boolean; setOpen: (v: boolean) => void }) {
+  const session = useSignedIn();
+  const solid = scrolled || open;
+  return (
+    <>
+      <header className={cn('sticky top-0 z-40 border-b transition-[background-color,border-color,box-shadow] duration-300',
+        solid ? 'border-border bg-bg/85 shadow-[0_10px_30px_-18px_rgba(0,0,0,0.5)] backdrop-blur-xl' : 'border-transparent bg-transparent')}>
+        <div className="relative mx-auto flex h-16 max-w-6xl items-center gap-4 px-5">
+          <Brand />
+          <nav aria-label="Main" className="absolute left-1/2 hidden -translate-x-1/2 items-center gap-0.5 rounded-full border border-border bg-elev/70 p-1 shadow-sm backdrop-blur lg:flex">
+            {NAV.map((n) => {
+              const on = active === n.spy;
+              return (
+                <SiteLink key={n.to} to={n.to} aria-current={on ? 'true' : undefined}
+                  className={cn('rounded-full px-3.5 py-1.5 text-[13px] font-medium transition-colors', on ? 'bg-accent-soft text-fg' : 'text-muted hover:bg-sunken hover:text-fg')}>
+                  {n.label}
+                </SiteLink>
+              );
+            })}
+          </nav>
+          <div className="ml-auto flex items-center gap-1.5">
+            <ThemeButton className="hidden sm:grid" />
+            <div className="hidden items-center gap-1.5 lg:flex">
+              {session ? <Link to="/" className={btn('primary')}>Open app<ArrowRight className="size-3.5" /></Link> : (<>
+                <Link to="/login" className={btn('ghost')}>Sign in</Link>
+                <Link to="/login?signup" className={cn(btn('primary'), 'group')}>Get started<ArrowRight className="size-3.5 transition-transform group-hover:translate-x-0.5" /></Link>
+              </>)}
+            </div>
+            <button type="button" onClick={() => setOpen(!open)} aria-expanded={open} aria-controls="site-menu" aria-label={open ? 'Close menu' : 'Open menu'}
+              className="relative grid size-10 place-items-center rounded-lg text-fg transition-colors hover:bg-sunken lg:hidden">
+              <span className={cn('absolute h-[2px] w-5 rounded-full bg-current transition-transform duration-300', open ? 'rotate-45' : '-translate-y-[6px]')} />
+              <span className={cn('absolute h-[2px] w-5 rounded-full bg-current transition-opacity duration-200', open && 'opacity-0')} />
+              <span className={cn('absolute h-[2px] w-5 rounded-full bg-current transition-transform duration-300', open ? '-rotate-45' : 'translate-y-[6px]')} />
+            </button>
           </div>
         </div>
-      )}
-    </header>
+      </header>
+
+      {/* phone / tablet menu (outside the header: its backdrop blur would trap a fixed child) */}
+      <div id="site-menu" aria-hidden={!open} inert={!open}
+        className={cn('fixed inset-x-0 bottom-0 top-16 z-30 flex flex-col bg-bg/95 backdrop-blur-xl transition-opacity duration-300 lg:hidden', open ? 'opacity-100' : 'pointer-events-none opacity-0')}>
+        <nav aria-label="Main" className="flex-1 overflow-y-auto px-4 pt-3">
+          {NAV.map((n, i) => {
+            const on = active === n.spy;
+            return (
+              <SiteLink key={n.to} to={n.to} onClick={() => setOpen(false)} aria-current={on ? 'true' : undefined}
+                className={cn('flex items-center gap-3.5 rounded-xl px-3 py-3 transition-all duration-300', on ? 'bg-accent-soft' : 'active:bg-sunken', open ? 'translate-y-0 opacity-100' : '-translate-y-2 opacity-0')}
+                style={{ transitionDelay: open ? `${60 + i * 35}ms` : '0ms' }}>
+                <span className={cn('grid size-10 shrink-0 place-items-center rounded-xl border', on ? 'border-accent/40 bg-elev' : 'border-border bg-elev')}><n.icon className="size-[18px] text-accent" /></span>
+                <span className="min-w-0 flex-1">
+                  <span className="block text-[16px] font-semibold">{n.label}</span>
+                  <span className="block text-[12.5px] text-muted">{n.hint}</span>
+                </span>
+                <ChevronRight className="size-4 text-subtle" />
+              </SiteLink>
+            );
+          })}
+        </nav>
+        <div className={cn('border-t border-border p-4 transition-all duration-300', open ? 'translate-y-0 opacity-100' : 'translate-y-3 opacity-0')} style={{ transitionDelay: open ? '240ms' : '0ms', paddingBottom: 'max(1rem, env(safe-area-inset-bottom))' }}>
+          <div className="flex gap-2">
+            {!session && <Link to="/login" onClick={() => setOpen(false)} className={cn(btn('outline', 'lg'), 'flex-1 justify-center')}>Sign in</Link>}
+            <Link to={session ? '/' : '/login?signup'} onClick={() => setOpen(false)} className={cn(btn('primary', 'lg'), 'flex-1 justify-center')}>{session ? 'Open app' : 'Get started'}<ArrowRight className="size-4" /></Link>
+          </div>
+          <div className="mt-3 flex items-center justify-between text-[12.5px] text-muted">
+            <a href={REPO_URL} target="_blank" rel="noreferrer" className="hover:text-fg">Source on GitHub</a>
+            <span className="flex items-center gap-1">Theme<ThemeButton /></span>
+          </div>
+        </div>
+      </div>
+    </>
   );
 }
 
@@ -126,13 +192,38 @@ function btn(kind: 'primary' | 'ghost' | 'outline', size: 'md' | 'lg' = 'md') {
 export function SiteLayout({ children }: { children: React.ReactNode }) {
   const { hash, pathname } = useLocation();
   const scroller = useRef<HTMLDivElement>(null);
+  const [scrolled, setScrolled] = useState(false);
+  const [spy, setSpy] = useState<string | null>(null);
+  const [open, setOpen] = useState(false);
   useEffect(() => {
+    setOpen(false);
     if (hash) document.getElementById(hash.slice(1))?.scrollIntoView({ behavior: 'smooth' });
     else scroller.current?.scrollTo({ top: 0 });
   }, [hash, pathname]);
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open]);
+  // Header style and the active menu item follow the scroll position.
+  const onScroll = () => {
+    const el = scroller.current;
+    if (!el) return;
+    setScrolled(el.scrollTop > 8);
+    const top = el.getBoundingClientRect().top;
+    const atBottom = el.scrollTop + el.clientHeight >= el.scrollHeight - 4;
+    let current: string | null = null;
+    for (const n of NAV) {
+      const s = document.getElementById(n.spy);
+      if (s && (s.getBoundingClientRect().top - top <= 140 || atBottom)) current = n.spy;
+    }
+    setSpy(current);
+  };
+  const active = pathname === '/pricing' ? 'pricing' : spy;
   return (
-    <div ref={scroller} className="h-full overflow-y-auto bg-bg">
-      <SiteHeader />
+    <div ref={scroller} onScroll={onScroll} className={cn('h-full bg-bg', open ? 'overflow-hidden' : 'overflow-y-auto')}>
+      <SiteHeader scrolled={scrolled} active={active} open={open} setOpen={setOpen} />
       <main>{children}</main>
       <SiteFooter />
     </div>
