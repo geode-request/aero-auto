@@ -4,7 +4,7 @@ import { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import {
   ArrowRight, Bot, Check, ChevronDown, Lock, MessageSquare, Menu, Monitor, Plug, ShieldCheck, Smartphone,
-  TerminalSquare, Workflow, X, CalendarClock, Sparkles, Code, Laptop, Link2,
+  Workflow, X, CalendarClock, Sparkles, Code, Laptop, Link2,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
@@ -163,33 +163,16 @@ const FAQ: [string, string][] = [
   ['Is it open source?', 'The code is on GitHub, so you can read exactly what runs on your machine.'],
 ];
 
-function AppPreview() {
+function IntroVideo() {
+  // Source: video/ (Remotion). Plays muted on a loop; with reduced motion it waits for a click.
+  const reduce = typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
   return (
-    <div className="relative mx-auto w-full max-w-[560px]">
+    <div className="relative mx-auto w-full max-w-[640px]">
       <div className="absolute -inset-6 -z-10 rounded-[2rem] bg-[radial-gradient(60%_60%_at_50%_40%,var(--accent-soft),transparent)]" />
-      <div className="overflow-hidden rounded-2xl border border-border-strong bg-elev shadow-2xl shadow-black/30">
-        <div className="flex items-center gap-1.5 border-b border-border px-3 py-2.5">
-          <span className="size-2.5 rounded-full bg-danger/70" /><span className="size-2.5 rounded-full bg-warn/70" /><span className="size-2.5 rounded-full bg-success/70" />
-          <span className="ml-3 text-[11px] text-subtle">Command Center</span>
-          <span className="ml-auto flex items-center gap-1.5 rounded-md border border-border bg-sunken px-2 py-0.5 text-[10.5px] text-muted"><TerminalSquare className="size-3 text-accent" />Claude Code</span>
-        </div>
-        <div className="space-y-3 p-4 text-left text-[12.5px]">
-          <div className="ml-auto w-fit max-w-[80%] rounded-2xl rounded-br-md bg-accent-soft px-3 py-2">Rename my vacation photos by date and put them in folders by month</div>
-          <div className="rounded-lg border border-border bg-sunken px-3 py-1.5 font-mono text-[11px] text-muted"><span className="text-fg">Glob</span> photos/**/*.jpg <Check className="inline size-3 text-success" /></div>
-          <div className="text-muted">Found 214 photos. I'll write a small script that reads each photo's date and moves it into <code className="rounded bg-sunken px-1 font-mono text-[11px]">2026-07/</code> style folders.</div>
-          <div className="rounded-xl border border-warn/50 bg-warn/5 p-3">
-            <div className="flex items-center gap-2 font-medium"><ShieldCheck className="size-4 text-warn" />Claude Code wants to run: python organize.py</div>
-            <div className="mt-2.5 flex gap-2">
-              <span className="inline-flex items-center gap-1 rounded-md bg-accent px-2.5 py-1 text-[11.5px] font-medium text-accent-fg"><Check className="size-3" />Approve</span>
-              <span className="inline-flex items-center gap-1 rounded-md border border-border-strong px-2.5 py-1 text-[11.5px]"><X className="size-3" />Reject</span>
-            </div>
-          </div>
-        </div>
-      </div>
-      <div className="absolute -bottom-6 -right-3 hidden w-44 rotate-3 rounded-2xl border border-border-strong bg-elev p-3 shadow-xl sm:block">
-        <div className="flex items-center gap-1.5 text-[10.5px] text-muted"><Smartphone className="size-3" />From your phone</div>
-        <div className="mt-1.5 flex items-center gap-1.5 text-[11.5px] font-medium"><span className="size-1.5 rounded-full bg-success" />PC online</div>
-        <div className="mt-1 text-[10.5px] text-subtle">1 approval waiting</div>
+      <div className="overflow-hidden rounded-2xl border border-border-strong bg-[#0a0c10] shadow-2xl shadow-black/30">
+        <video className="block aspect-[16/10] w-full" src={`${BASE}intro.mp4`} poster={`${BASE}intro-poster.jpg`}
+          autoPlay={!reduce} controls={reduce} muted loop playsInline preload="metadata"
+          aria-label="Demo: a task sent from a phone runs on the PC in Claude Code, waits for approval, then finishes" />
       </div>
     </div>
   );
@@ -263,7 +246,7 @@ export function Home() {
               <span className="flex items-center gap-1.5"><Check className="size-3.5 text-success" />Free to self-host</span>
             </div>
           </div>
-          <AppPreview />
+          <IntroVideo />
         </div>
       </section>
 

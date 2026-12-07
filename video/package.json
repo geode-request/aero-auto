@@ -1,0 +1,15 @@
+{
+  "name": "aero-intro-video",
+  "private": true,
+  "description": "Source for the intro video on the home page. Render: npm run render",
+  "scripts": {
+    "studio": "remotion studio src/index.ts",
+    "render": "remotion render src/index.ts Intro ../frontend/public/intro.mp4 --codec h264 --crf 20 && remotion still src/index.ts Intro ../frontend/public/intro-poster.jpg --frame 400"
+  },
+  "dependencies": {
+    "@remotion/cli": "^4.0.549",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "remotion": "^4.0.549"
+  }
+}
