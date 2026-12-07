@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { DOWNLOADS } from '@/lib/desktop';
+import { useIsAdmin } from '@/lib/admin';
 
 const BASE = import.meta.env.BASE_URL;
 const REPO_URL = 'https://github.com/geode-request/aero-auto';
@@ -388,6 +389,7 @@ function SectionTitle({ eyebrow, title, text }: { eyebrow: string; title: string
 
 function PlanCards() {
   const session = useSignedIn();
+  const admin = useIsAdmin();
   return (
     <div className="grid gap-4 md:grid-cols-3">
       {PLANS.map((p) => (
@@ -399,7 +401,9 @@ function PlanCards() {
           <ul className="mt-5 flex-1 space-y-2 text-[13px]">
             {p.features.map((f) => <li key={f} className="flex gap-2"><Check className="mt-0.5 size-4 shrink-0 text-accent" />{f}</li>)}
           </ul>
-          {p.available
+          {admin
+            ? <Link to="/admin" className={cn(btn('primary'), 'mt-6 justify-center')}>Unlocked (admin)</Link>
+            : p.available
             ? <Link to={session ? '/' : '/login?signup'} className={cn(btn('primary'), 'mt-6 justify-center')}>{session ? 'Open app' : p.cta}</Link>
             : <span className={cn(btn('outline'), 'mt-6 cursor-default justify-center opacity-60')}>{p.cta}</span>}
         </div>

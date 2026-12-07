@@ -53,6 +53,8 @@ export interface ConfigField {
   label: string;
   kind: 'text' | 'textarea' | 'number' | 'select' | 'json' | 'agent' | 'mcp_server' | 'mcp_tool' | 'boolean';
   options?: string[];
+  /** display names for select options (value -> label) */
+  optionLabels?: Record<string, string>;
   placeholder?: string;
   help?: string;
   default?: unknown;
@@ -89,6 +91,14 @@ export const NODE_SPECS = [
   { type: 'ai.analyze', category: 'ai', label: 'AI analysis', description: 'Analyze input data and return findings.', icon: 'ScanSearch', fields: [{ key: 'data', label: 'Data', kind: 'textarea', default: '{{previous}}' }, { key: 'goal', label: 'What to analyze', kind: 'text' }, modelField] },
   { type: 'ai.summarize', category: 'ai', label: 'Summarize', description: 'Summarize text.', icon: 'AlignLeft', fields: [{ key: 'text', label: 'Text', kind: 'textarea', default: '{{previous}}' }, { key: 'length', label: 'Length', kind: 'select', options: ['short', 'medium', 'long'], default: 'short' }, modelField] },
   { type: 'ai.classify', category: 'ai', label: 'Classify', description: 'Classify text into one of the given categories. Each category becomes an output handle.', icon: 'Tags', fields: [{ key: 'text', label: 'Text', kind: 'textarea', default: '{{previous}}' }, { key: 'categories', label: 'Categories (comma separated)', kind: 'text' }, modelField] },
+  { type: 'ai.claude_code', category: 'ai', label: 'Claude Code task', description: 'Have Claude Code do a task in a folder on your PC (edit files, run commands). Edits and commands wait for your approval.', icon: 'TerminalSquare', fields: [
+    { key: 'engine', label: 'Run with', kind: 'select', options: ['claude_code', 'claude_desktop'], default: 'claude_code',
+      optionLabels: { claude_code: 'Claude Code (in the background)', claude_desktop: 'Claude Code Desktop (open it in Claude Desktop)' },
+      help: 'Claude Code runs quietly and returns the result. Claude Code Desktop saves it as a normal session you can open and continue in the Code tab of Claude Desktop and in Aero Conversations.' },
+    { key: 'task', label: 'Task', kind: 'textarea', default: '{{previous}}', placeholder: 'What should Claude Code do?' },
+    { key: 'folder', label: 'Folder (inside a folder Aero can use)', kind: 'text', placeholder: 'Leave empty for the main Aero folder' },
+    { key: 'model', label: 'Model', kind: 'select', options: ['default', ...MODELS.map((m) => m.id)], default: 'default', optionLabels: { default: 'Your Claude Code default' } },
+  ] },
   { type: 'ai.agent', category: 'ai', label: 'Run agent', description: 'Run an Agent Studio agent on a task.', icon: 'Bot', fields: [{ key: 'agent_id', label: 'Agent', kind: 'agent' }, promptField] },
   { type: 'ai.delegate', category: 'ai', label: 'Delegate to agent', description: 'Hand a sub-task to another agent and wait for its result.', icon: 'Share2', fields: [{ key: 'agent_id', label: 'Agent', kind: 'agent' }, { key: 'task', label: 'Task', kind: 'textarea' }] },
   // MCP

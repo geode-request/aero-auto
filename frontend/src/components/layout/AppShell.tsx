@@ -4,8 +4,9 @@ import * as Dropdown from '@radix-ui/react-dropdown-menu';
 import {
   LayoutDashboard, Terminal as TerminalIcon, Bot, Activity, MessagesSquare, Workflow, CalendarClock, History,
   Plug, Wrench, Server, FolderKanban, Files, SquareTerminal, Radio, ShieldCheck, Settings, OctagonX, Bell,
-  Menu, Sun, Moon, LogOut, Globe, Volume2, VolumeX, Play, ShieldAlert, Check, X, ChevronsLeft, ChevronDown, ListChecks, CircleCheck, UserRound,
+  Menu, Sun, Moon, LogOut, Globe, Volume2, VolumeX, Play, ShieldAlert, Check, X, ChevronsLeft, ChevronDown, ListChecks, CircleCheck, UserRound, Crown,
 } from 'lucide-react';
+import { useIsAdmin } from '@/lib/admin';
 import { toast } from 'sonner';
 import { supabase } from '@/lib/supabase';
 import { clickSounds, menuSounds, setSoundsOn, sfx, useSoundsOn } from '@/lib/sfx';
@@ -46,6 +47,8 @@ const NAV = [
     { to: '/settings', label: 'Settings', icon: Settings },
   ] },
 ];
+
+const ADMIN_NAV = { section: 'Admin', items: [{ to: '/admin', label: 'Admin', icon: Crown, end: false }] };
 
 export function useTheme() {
   const [theme, setTheme] = useState<'dark' | 'light'>(() => {
@@ -114,9 +117,10 @@ function SetupCard({ collapsed, onNavigate }: { collapsed: boolean; onNavigate?:
 }
 
 function Sidebar({ collapsed, onNavigate }: { collapsed: boolean; onNavigate?: () => void }) {
+  const isAdmin = useIsAdmin();
   return (
     <nav className="flex-1 overflow-y-auto px-2 pb-4">
-      {NAV.map((g) => (
+      {(isAdmin ? [...NAV, ADMIN_NAV] : NAV).map((g) => (
         <div key={g.section} className="mt-4">
           {!collapsed && <div className="px-2 pb-1 text-[10.5px] font-medium uppercase tracking-[0.08em] text-subtle">{g.section}</div>}
           {g.items.map((it) => (
@@ -278,6 +282,7 @@ function AccountMenu({ theme, setTheme }: { theme: 'dark' | 'light'; setTheme: (
   const nav = useNavigate();
   const email = session?.user.email ?? '';
   const soundsOn = useSoundsOn();
+  const isAdmin = useIsAdmin();
   const item = 'flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-[13px] text-muted outline-none data-[highlighted]:bg-sunken data-[highlighted]:text-fg';
   return (
     <Dropdown.Root>
@@ -288,7 +293,7 @@ function AccountMenu({ theme, setTheme }: { theme: 'dark' | 'light'; setTheme: (
       </Dropdown.Trigger>
       <Dropdown.Portal>
         <Dropdown.Content {...menuSounds} align="end" sideOffset={6} className="z-50 w-60 rounded-lg border border-border bg-elev p-1 shadow-xl animate-in">
-          <div className="truncate px-2 py-1.5 text-xs text-subtle">{email}</div>
+          <div className="flex items-center gap-1.5 px-2 py-1.5 text-xs text-subtle"><span className="truncate">{email}</span>{isAdmin && <Badge tone="accent" className="ml-auto"><Crown className="size-3" />Admin</Badge>}</div>
           <Dropdown.Separator className="my-1 h-px bg-border" />
           <Dropdown.Item className={item} data-sfx="toggle" onSelect={() => setTheme(theme === 'dark' ? 'light' : 'dark')}>{theme === 'dark' ? <Sun className="size-4" /> : <Moon className="size-4" />}{theme === 'dark' ? 'Light theme' : 'Dark theme'}</Dropdown.Item>
           <Dropdown.Item className={item} data-sfx="none" onSelect={(e) => { e.preventDefault(); setSoundsOn(!soundsOn); if (!soundsOn) sfx.toggle(); }}>{soundsOn ? <Volume2 className="size-4" /> : <VolumeX className="size-4" />}{soundsOn ? 'Sounds on' : 'Sounds off'}<span className="ml-auto text-[11px] text-subtle">{soundsOn ? 'click to mute' : 'click to turn on'}</span></Dropdown.Item>
@@ -303,7 +308,7 @@ function AccountMenu({ theme, setTheme }: { theme: 'dark' | 'light'; setTheme: (
   );
 }
 
-const TITLES: [string, string][] = [['/setup', 'Setup guide'], ...NAV.flatMap((g) => g.items.map((i) => [i.to, i.label] as [string, string]))];
+const TITLES: [string, string][] = [['/setup', 'Setup guide'], ['/admin', 'Admin'], ...NAV.flatMap((g) => g.items.map((i) => [i.to, i.label] as [string, string]))];
 function usePageTitle() {
   const { pathname } = useLocation();
   const match = TITLES.filter(([to]) => (to === '/' ? pathname === '/' : pathname === to || pathname.startsWith(`${to}/`))).sort((a, b) => b[0].length - a[0].length)[0];

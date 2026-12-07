@@ -272,7 +272,7 @@ function NodeConfig({ node, onChange, onDelete, onDuplicate, agents, servers, to
       case 'textarea': return <Textarea rows={4} className="font-mono text-xs" value={String(v ?? '')} placeholder={f.placeholder} onChange={(e) => setCfg(f.key, e.target.value)} />;
       case 'number': return <Input type="number" value={Number(v ?? 0)} onChange={(e) => setCfg(f.key, Number(e.target.value))} />;
       case 'boolean': return <div><Switch checked={Boolean(v)} onCheckedChange={(x) => setCfg(f.key, x)} /></div>;
-      case 'select': return <Select value={String(v ?? '')} onChange={(e) => setCfg(f.key, e.target.value)}>{f.options!.map((o) => <option key={o}>{o}</option>)}</Select>;
+      case 'select': return <Select value={String(v ?? '')} onChange={(e) => setCfg(f.key, e.target.value)}>{f.options!.map((o) => <option key={o} value={o}>{f.optionLabels?.[o] ?? o}</option>)}</Select>;
       case 'agent': return <Select value={String(v ?? '')} onChange={(e) => setCfg(f.key, e.target.value)}><option value="">Choose agent…</option>{agents.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</Select>;
       case 'mcp_server': return <Select value={String(v ?? '')} onChange={(e) => setCfg(f.key, e.target.value)}><option value="">Choose server…</option>{servers.map((s) => <option key={s.id} value={s.id}>{s.name} ({s.status})</option>)}</Select>;
       case 'mcp_tool': {

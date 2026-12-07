@@ -10,6 +10,7 @@ import { config } from './config.js';
 import { db, boundUserId } from './session.js';
 import { complete } from './claude.js';
 import { createAgentTask, executeAgentTask } from './agents.js';
+import { claudeCodeVersion, runClaudeCode } from './claudecode.js';
 import * as mcp from './mcp.js';
 import { readText, writeText, resolveSafe } from './workspace.js';
 import { track, untrack, sleep, requestApproval, throwIfAborted, isHalted } from './control.js';
@@ -217,6 +218,35 @@ async function runNode(node: WorkflowNode, cfg: Record<string, unknown>, c: Node
       const hit = cats.find((x) => answer === x.toLowerCase()) ?? cats.find((x) => answer.includes(x.toLowerCase()));
       if (!hit) throw new Error(`Classifier returned an unknown category: ${r.text.slice(0, 80)}`);
       return { value: hit, branch: hit };
+    }
+    case 'ai.claude_code': {
+      const task = stringify(cfg.task).trim();
+      if (!task) throw new Error('Tell Claude Code what to do');
+      if (!(await claudeCodeVersion())) throw new Error('Claude Code is not installed on this PC. Install it (npm install -g @anthropic-ai/claude-code) and run "claude" once to sign in.');
+      const folder = resolveSafe(String(cfg.folder ?? '').trim() || config.workspaceRoots[0]);
+      const ccModel = model && model !== 'default' ? model : undefined;
+      const desktop = cfg.engine === 'claude_desktop';
+      const system = `This task was started by the Aero Auto workflow "${c.wfName}". Edits, commands and other actions that need permission are sent to the user as approvals in the Aero app; if one is rejected, don't retry it, explain instead. Finish with a short summary of what you did.`;
+      const runKey = `wf-${c.runId}-${node.id}`.replace(/[^\w-]/g, '');
+      if (!desktop) {
+        c.log(`Claude Code in ${folder}`);
+        const text = await runClaudeCode(runKey, task, folder, () => {}, c.signal, { aeroTools: true, permissionPrompt: true, appendSystemPrompt: system, model: ccModel });
+        return { value: text };
+      }
+      // Claude Code Desktop: a normal saved session in that folder, so it shows up in Claude Desktop's
+      // Code tab (and `claude --resume`), plus an Aero conversation to continue it from the phone.
+      const sessionId = crypto.randomUUID();
+      const title = `${c.wfName}: ${task.replace(/\s+/g, ' ')}`.slice(0, 80);
+      const { data: conv, error } = await db().from('conversations').insert({
+        title, engine: 'claude_code', source: 'aero', claude_session_id: sessionId, claude_cwd: folder, model: 'claude-code',
+      }).select('id').single();
+      if (error) throw new Error(error.message);
+      await db().from('messages').insert({ conversation_id: conv.id, role: 'user', content: [{ type: 'text', text: task }], text: task });
+      c.log(`Claude Code Desktop session ${sessionId} in ${folder}`);
+      const text = await runClaudeCode(runKey, task, folder, () => {}, c.signal, { aeroTools: true, permissionPrompt: true, appendSystemPrompt: system, model: ccModel, sessionId });
+      await db().from('messages').insert({ conversation_id: conv.id, role: 'assistant', content: [{ type: 'text', text: text || '(no output)' }], text: text || '(no output)', model: 'claude-code' });
+      c.log(`Open it in Claude Desktop (Code tab, folder ${folder}) or in Aero: /command/${conv.id}`);
+      return { value: text };
     }
     case 'ai.agent': case 'ai.delegate': {
       const agentId = String(cfg.agent_id ?? '');
