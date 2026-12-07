@@ -6,7 +6,7 @@ import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js';
 import { db } from './session.js';
 import { logActivity } from './activity.js';
 import path from 'node:path';
-import { config, RUNTIME_ROOT } from './config.js';
+import { config, RUNTIME_ROOT, childNodeEnv, inDesktopApp } from './config.js';
 import { onEmergencyStop } from './control.js';
 
 export interface McpServerRow {
@@ -64,10 +64,12 @@ export async function connect(serverId: string): Promise<{ tools: number; resour
   let transport: Transport;
   try {
     if (server.transport === 'stdio') {
+      // Inside the desktop app there may be no Node on PATH: run "node" servers with the app's own Node.
+      const nodeCmd = server.command === 'node' || server.command === process.execPath;
       const t = new StdioClientTransport({
-        command: server.command!,
+        command: nodeCmd && inDesktopApp ? process.execPath : server.command!,
         args: server.args ?? [],
-        env: { ...getDefaultEnvironment(), ...resolveEnv(server.env) },
+        env: { ...getDefaultEnvironment(), ...(nodeCmd ? childNodeEnv : {}), ...resolveEnv(server.env) },
         cwd: server.cwd ? path.resolve(RUNTIME_ROOT, server.cwd) : RUNTIME_ROOT,
         stderr: 'pipe',
       });

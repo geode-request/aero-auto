@@ -5,7 +5,7 @@ import { spawn, execFile } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { StreamEvent } from '@aero/shared';
-import { config, RUNTIME_ROOT } from './config.js';
+import { config, bridgeScript, childNodeEnv } from './config.js';
 import { resolveSafe } from './workspace.js';
 import { track, untrack } from './control.js';
 import { logActivity } from './activity.js';
@@ -34,10 +34,10 @@ function killTree(child: ReturnType<typeof spawn>) {
  * before using its own Edit/Write/Bash tools; that turns into an Aero approval.
  */
 function aeroMcpArgs(runId: string, opts: { permissionPrompt?: boolean; taskId?: string }): { args: string[]; file?: string } {
-  const bridge = path.join(RUNTIME_ROOT, 'dist', 'mcp-bridge.js');
+  const bridge = bridgeScript;
   if (!fs.existsSync(bridge)) return { args: [] };
   const file = path.join(config.dataDir, `claude-mcp-${runId.replace(/[^\w-]/g, '')}.json`);
-  const env: Record<string, string> = {};
+  const env: Record<string, string> = { ...childNodeEnv };
   if (opts.permissionPrompt) env.AERO_PERMISSION_PROMPT = '1';
   if (opts.taskId) env.AERO_TASK_ID = opts.taskId;
   fs.writeFileSync(file, JSON.stringify({ mcpServers: { aero: { command: process.execPath, args: [bridge], env } } }));

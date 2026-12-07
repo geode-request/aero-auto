@@ -2,7 +2,9 @@ import { useEffect, useState } from 'react';
 import {
   Monitor, KeyRound, SlidersHorizontal, Plug, Copy, Check, CircleAlert, CircleDashed, Link2, FolderOpen, Smartphone,
   TerminalSquare, RefreshCw, ShieldCheck, Sparkles, UserRound, ChevronDown, LogOut, Volume2,
+  MonitorDown,
 } from 'lucide-react';
+import { desktop, DOWNLOADS } from '@/lib/desktop';
 import { toast } from 'sonner';
 import { MODELS } from '@aero/shared';
 import { supabase } from '@/lib/supabase';
@@ -149,12 +151,21 @@ function YourPc() {
 
       {!runtime.online && !remote && (
         <div className="mt-4 rounded-lg border border-border p-4">
-          <div className="text-[13.5px] font-medium">Start Aero on this PC</div>
-          <ol className="mt-3 space-y-3">
-            <Step n={1}>Open a terminal in your <b>aero-auto</b> folder.</Step>
-            <Step n={2}>Run this command:<CopyBlock text="npm run dev:runtime" label="start command" /></Step>
-            <Step n={3}>Come back here. This page updates by itself once Aero is running.</Step>
-          </ol>
+          <div className="text-[13.5px] font-medium">{desktop ? 'Restart the Aero engine' : 'Start Aero on this PC'}</div>
+          {desktop ? (
+            <p className="mt-2 text-[13px] text-muted">Right-click the Aero icon by the clock and choose <b className="text-fg">Restart Aero engine</b>. This page updates by itself.</p>
+          ) : (<>
+            <p className="mt-2 text-[13px] text-muted">The easy way: install the Aero Auto app. It runs Aero in the background and connects when you sign in.</p>
+            <a href={DOWNLOADS.windows} className="mt-3 inline-flex items-center gap-2 rounded-lg bg-accent px-3.5 py-2 text-[13px] font-medium text-accent-fg hover:opacity-90"><MonitorDown className="size-4" />Download for Windows</a>
+            <details className="mt-3">
+              <summary className="cursor-pointer text-xs font-medium text-muted hover:text-fg">Running from the source code instead?</summary>
+              <ol className="mt-3 space-y-3">
+                <Step n={1}>Open a terminal in your <b>aero-auto</b> folder.</Step>
+                <Step n={2}>Run this command:<CopyBlock text="npm run dev:runtime" label="start command" /></Step>
+                <Step n={3}>Come back here. This page updates by itself once Aero is running.</Step>
+              </ol>
+            </details>
+          </>)}
         </div>
       )}
 
@@ -246,10 +257,11 @@ function PairForm() {
 }
 
 // ---- Connect Claude ----------------------------------------------------------------------------
-function ConnectClaude({ bridge }: { bridge?: { command: string; args: string[]; token_file: string } }) {
-  const desktop = bridge ? JSON.stringify({ mcpServers: { 'aero-auto': { command: bridge.command, args: bridge.args } } }, null, 2) : '';
+function ConnectClaude({ bridge }: { bridge?: { command: string; args: string[]; env?: Record<string, string>; token_file: string } }) {
+  const env = bridge?.env && Object.keys(bridge.env).length ? bridge.env : undefined;
+  const desktopJson = bridge ? JSON.stringify({ mcpServers: { 'aero-auto': { command: bridge.command, args: bridge.args, ...(env ? { env } : {}) } } }, null, 2) : '';
   const quote = (s: string) => (/[\s"]/.test(s) ? `"${s.replace(/"/g, '\\"')}"` : s);
-  const cli = bridge ? `claude mcp add --scope user aero-auto -- ${[bridge.command, ...bridge.args].map(quote).join(' ')}` : '';
+  const cli = bridge ? `claude mcp add --scope user${Object.entries(env ?? {}).map(([k, v]) => ` -e ${k}=${quote(v)}`).join('')} aero-auto -- ${[bridge.command, ...bridge.args].map(quote).join(' ')}` : '';
   return (
     <Section id="claude" icon={Plug} title="Connect Claude" description="Optional. Lets Claude Desktop or Claude Code use Aero's tools with your Claude plan, no API key needed.">
       {!bridge ? (
@@ -260,7 +272,7 @@ function ConnectClaude({ bridge }: { bridge?: { command: string; args: string[];
           <TabsContent value="desktop" className="mt-4">
             <ol className="space-y-4">
               <Step n={1}>In Claude Desktop, open <b>Settings</b> → <b>Developer</b> → <b>Edit Config</b>. This opens a file called <code className="font-mono text-[12.5px]">claude_desktop_config.json</code>.</Step>
-              <Step n={2}>Paste this into the file. If it already has a <code className="font-mono text-[12.5px]">"mcpServers"</code> section, add just the <code className="font-mono text-[12.5px]">"aero-auto"</code> part inside it.<div className="mt-2"><CopyBlock text={desktop} label="Claude Desktop config" /></div></Step>
+              <Step n={2}>Paste this into the file. If it already has a <code className="font-mono text-[12.5px]">"mcpServers"</code> section, add just the <code className="font-mono text-[12.5px]">"aero-auto"</code> part inside it.<div className="mt-2"><CopyBlock text={desktopJson} label="Claude Desktop config" /></div></Step>
               <Step n={3}>Save the file and restart Claude Desktop. You'll see <b>aero-auto</b> in its tools.</Step>
             </ol>
           </TabsContent>

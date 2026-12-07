@@ -36,7 +36,14 @@ A browser cannot start processes, read your disk or run MCP stdio servers. Every
 - confines file, terminal and MCP-stdio working directories to `AERO_WORKSPACE_ROOTS`;
 - holds `ANTHROPIC_API_KEY` and MCP credentials; they never reach the browser or the database.
 
-## Setup
+## Apps (easiest)
+
+- **Windows:** download `Aero-Auto-Setup.exe` from the [latest release](https://github.com/geode-request/aero-auto/releases/latest), run it and sign in. The app runs the local runtime for you (no Node.js, `.env` or pairing token), starts with Windows, lives in the tray and has phone remote control on. Source: [`desktop/`](desktop).
+- **Android:** download `Aero-Auto.apk` from the same release. It opens the Aero site in an app. Source: [`android-app/`](android-app).
+
+Both are built by [`.github/workflows/apps.yml`](.github/workflows/apps.yml) when a `v*` tag is pushed. The Windows app isn't code-signed yet, so SmartScreen shows a warning (More info → Run anyway). For Android updates to install over older versions, add a release keystore as the repository secrets `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD` and `ANDROID_KEY_ALIAS`; without them each build is signed with a temporary debug key.
+
+## Setup (from source)
 
 Requirements: Node.js 20+ (22 recommended), a Supabase project, and Claude Desktop or Claude Code. Optional: an Anthropic API key, the Supabase CLI.
 

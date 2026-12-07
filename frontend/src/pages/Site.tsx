@@ -6,9 +6,10 @@ import { useTheme } from '@/components/layout/AppShell';
 import { menuSounds, sfx, setSoundsOn, useSoundsOn } from '@/lib/sfx';
 import {
   ArrowRight, Bot, Check, ChevronDown, ChevronRight, CircleHelp, Lock, MessageSquare, Monitor, Moon, Plug, ShieldCheck, Smartphone,
-  Sun, Tag, Volume2, VolumeX, Maximize, Minimize, Play, Workflow, CalendarClock, Sparkles, Code, Laptop, Link2,
+  Sun, Tag, Volume2, VolumeX, Maximize, Minimize, Play, Workflow, CalendarClock, Sparkles, Code, Laptop, Link2, Download, MonitorDown, Apple,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { DOWNLOADS } from '@/lib/desktop';
 
 const BASE = import.meta.env.BASE_URL;
 const REPO_URL = 'https://github.com/geode-request/aero-auto';
@@ -67,6 +68,7 @@ function Brand() {
 const NAV: { to: string; label: string; hint: string; icon: typeof Sparkles; spy: string }[] = [
   { to: '#features', label: 'Features', hint: 'What Aero can do', icon: Sparkles, spy: 'features' },
   { to: '#how', label: 'How it works', hint: 'Set up in about ten minutes', icon: Workflow, spy: 'how' },
+  { to: '#download', label: 'Download', hint: 'Windows and Android apps', icon: Download, spy: 'download' },
   { to: '#security', label: 'Security', hint: 'You stay in charge', icon: ShieldCheck, spy: 'security' },
   { to: '/pricing', label: 'Pricing', hint: 'Free to self-host', icon: Tag, spy: 'pricing' },
   { to: '#faq', label: 'FAQ', hint: 'Questions, answered', icon: CircleHelp, spy: 'faq' },
@@ -254,12 +256,13 @@ const FEATURES = [
 ];
 
 const STEPS = [
-  { icon: Laptop, title: 'Install on your PC', text: 'One download and a few commands. Aero runs quietly in a window and only listens on your own computer.' },
-  { icon: Link2, title: 'Pair your account', text: 'Sign in on the website and pair your PC once. Claude runs through your own Claude plan; no API key needed.' },
-  { icon: Smartphone, title: 'Use it anywhere', text: 'Open the site on your phone, tablet or laptop. Ask, automate and approve wherever you are.' },
+  { icon: Laptop, title: 'Install the app', text: 'One download for Windows. Aero starts with your PC and runs quietly in the tray, listening only on your own computer.' },
+  { icon: Link2, title: 'Sign in', text: 'Sign in inside the app and your PC is connected. No settings files or commands. Claude runs through your own Claude plan.' },
+  { icon: Smartphone, title: 'Use it anywhere', text: 'Install the Android app or open the site on any phone, tablet or laptop. Ask, automate and approve wherever you are.' },
 ];
 
 const FAQ: [string, string][] = [
+  ['Is there an app?', 'Yes. The Windows app runs Aero on your PC and sets everything up for you, and the Android app lets you control it from your phone. On iPhone, open the site in Safari and choose Add to Home Screen.'],
   ['Do I need a Claude API key?', 'No. Aero uses Claude Code on your PC, signed in with your own Claude plan. If you do have an API key you can add it, and normal chats will use it.'],
   ['Does my PC have to be on?', 'Yes, the work runs on your PC. If it\'s off, anything you send from your phone waits in a queue and runs when Aero starts again.'],
   ['Can it change things on my computer without asking?', 'No. File edits, commands and other risky actions always wait for your approval. Nothing approves itself, and there\'s an emergency stop.'],
@@ -405,6 +408,22 @@ function PlanCards() {
   );
 }
 
+function DownloadCard({ icon: Icon, name, detail, href, cta, points, note }: { icon: typeof Bot; name: string; detail: string; href: string; cta: string; points: string[]; note: React.ReactNode }) {
+  return (
+    <div className="flex flex-col rounded-2xl border border-border bg-elev p-6">
+      <div className="flex items-center gap-3">
+        <div className="grid size-11 place-items-center rounded-xl bg-accent-soft"><Icon className="size-5 text-accent" /></div>
+        <div><div className="text-[16px] font-semibold">{name}</div><div className="text-[12.5px] text-subtle">{detail}</div></div>
+      </div>
+      <ul className="mt-5 flex-1 space-y-2">
+        {points.map((p) => <li key={p} className="flex gap-2 text-[13.5px] text-muted"><Check className="mt-0.5 size-4 shrink-0 text-success" />{p}</li>)}
+      </ul>
+      <a href={href} className={cn(btn('primary', 'lg'), 'mt-6 w-full justify-center')}><Download className="size-4" />{cta}</a>
+      <p className="mt-3 text-[12px] leading-relaxed text-subtle">{note}</p>
+    </div>
+  );
+}
+
 function FaqList({ items }: { items: [string, string][] }) {
   return (
     <div className="mx-auto max-w-2xl divide-y divide-border rounded-2xl border border-border bg-elev">
@@ -480,7 +499,7 @@ export function Home() {
 
       {/* how it works */}
       <section id="how" className="scroll-mt-16 border-y border-border bg-elev/50 px-5 py-20">
-        <SectionTitle eyebrow="How it works" title="Set up in about ten minutes" text="The website is your control panel. Your PC does the work." />
+        <SectionTitle eyebrow="How it works" title="Set up in about two minutes" text="The website is your control panel. Your PC does the work." />
         <div className="mx-auto mt-12 grid max-w-5xl gap-6 md:grid-cols-3">
           {STEPS.map((s, i) => (
             <div key={s.title} className="relative text-center">
@@ -492,6 +511,24 @@ export function Home() {
           ))}
         </div>
         <div className="mt-10 text-center"><Link to={session ? '/setup' : '/login?signup'} className={btn('primary', 'lg')}>{session ? 'Open the setup guide' : 'Create your account'}<ArrowRight className="size-4" /></Link></div>
+      </section>
+
+      {/* download */}
+      <section id="download" className="scroll-mt-16 px-5 py-20">
+        <SectionTitle eyebrow="Download" title="Get the apps" text="Install Aero on your PC to do the work, and on your phone to stay in control. Both are free." />
+        <div className="mx-auto mt-12 grid max-w-4xl gap-4 md:grid-cols-2">
+          <DownloadCard icon={MonitorDown} name="Windows" detail="Windows 10 or 11, 64-bit · about 100 MB" href={DOWNLOADS.windows} cta="Download for Windows"
+            points={['Runs Aero on your PC, no setup or commands', 'Connects when you sign in', 'Starts with Windows and lives in the tray', 'Phone remote control is on from the start']}
+            note={<>Windows may say the app is unrecognized because it isn't code-signed yet. Choose <b className="text-fg">More info</b>, then <b className="text-fg">Run anyway</b>.</>} />
+          <DownloadCard icon={Smartphone} name="Android" detail="Android 6 or newer" href={DOWNLOADS.android} cta="Download for Android"
+            points={['Send prompts and workflows to your PC', 'Approve or reject risky actions', 'Follow Claude Code sessions live', 'Stays signed in']}
+            note={<>Android asks you to allow installs from your browser the first time. Allow it for this download only.</>} />
+        </div>
+        <div className="mx-auto mt-6 flex max-w-4xl flex-wrap items-center justify-center gap-x-6 gap-y-2 text-[13px] text-muted">
+          <span className="flex items-center gap-1.5"><Apple className="size-4" />iPhone or iPad: open this site in Safari, then Share → Add to Home Screen</span>
+          <a href={DOWNLOADS.releases} target="_blank" rel="noreferrer" className="text-accent hover:underline">All releases</a>
+          <a href={REPO_URL} target="_blank" rel="noreferrer" className="text-accent hover:underline">Build from source</a>
+        </div>
       </section>
 
       {/* security */}

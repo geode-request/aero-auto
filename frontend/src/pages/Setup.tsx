@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useLocation, Link } from 'react-router-dom';
-import { Check, Copy, CircleCheck, Circle, Smartphone } from 'lucide-react';
+import { Check, Copy, CircleCheck, Circle, Smartphone, Download, MonitorDown } from 'lucide-react';
+import { DOWNLOADS, desktop } from '@/lib/desktop';
 import { cn } from '@/lib/utils';
 import { Card, Note } from '@/components/ui';
 import { setStepDone, useSetupSteps, type StepId } from '@/lib/setup';
@@ -31,11 +32,32 @@ function Cmd({ children, label }: { children: string; label?: string }) {
   );
 }
 
+function DownloadButton({ href, icon: Icon, children }: { href: string; icon: typeof Download; children: React.ReactNode }) {
+  return (
+    <a href={href} className="my-2 inline-flex items-center gap-2 rounded-lg bg-accent px-3.5 py-2 text-[13px] font-medium text-accent-fg hover:opacity-90">
+      <Icon className="size-4" />{children}
+    </a>
+  );
+}
+
+function Advanced({ title, children }: { title: string; children: React.ReactNode }) {
+  return (
+    <details className="group mt-3 rounded-lg border border-border px-3 py-2">
+      <summary className="cursor-pointer text-[12.5px] font-medium text-muted hover:text-fg">{title}</summary>
+      <div className="pt-1">{children}</div>
+    </details>
+  );
+}
+
 const P = ({ children }: { children: React.ReactNode }) => <p className="my-2 text-[13px] leading-relaxed text-muted">{children}</p>;
 
 const BODY: Record<StepId, React.ReactNode> = {
   account: <P>You're signed in, so this one's done. Use the same email and password on every device.</P>,
-  install: (<>
+  install: desktop ? <P>You're using the Aero Auto app, so this is done. Aero runs in the background and lives in the system tray by the clock.</P> : (<>
+    <P>Download and run the Aero Auto app on your Windows PC. It installs in a few seconds, starts with Windows and runs quietly in the system tray. No Node.js, commands or settings files needed.</P>
+    <DownloadButton href={DOWNLOADS.windows} icon={MonitorDown}>Download for Windows</DownloadButton>
+    <Note>Windows may say it "protected your PC" because the app isn't code-signed yet. Click <b>More info</b>, then <b>Run anyway</b>.</Note>
+    <Advanced title="Advanced: run Aero from the source code instead">
     <P>On your Windows PC, open <b>PowerShell</b> and install Node.js and Git (skip any you already have). Close and reopen PowerShell afterwards.</P>
     <Cmd>winget install OpenJS.NodeJS.LTS</Cmd>
     <Cmd>winget install Git.Git</Cmd>
@@ -50,8 +72,12 @@ const BODY: Record<StepId, React.ReactNode> = {
     <P>Start Aero. Leave this window open: your PC does the work while it runs.</P>
     <Cmd>npm.cmd run dev</Cmd>
     <Note>If PowerShell says running scripts is disabled, keep using <code>npm.cmd</code> as shown (not <code>npm</code>).</Note>
+    </Advanced>
   </>),
   pair: (<>
+    <P>Open the Aero Auto app on your PC and sign in. That's it: the app connects your PC to your account by itself.</P>
+    <P>Signed in already and it still isn't connected? Go to <Link className="text-accent" to="/settings">Settings</Link>, enter your password under <b>Your PC</b> and press <b>Connect</b>.</P>
+    <Advanced title="Running from source code? Pair by hand">
     <P>On the <b>PC</b>, open this site in a browser, go to <Link className="text-accent" to="/settings">Settings</Link> and fill in the Local runtime card:</P>
     <ul className="my-2 list-disc space-y-1 pl-5 text-[13px] text-muted">
       <li><b>Runtime URL</b>: leave as <code>http://127.0.0.1:4317</code></li>
@@ -59,6 +85,7 @@ const BODY: Record<StepId, React.ReactNode> = {
     </ul>
     <Cmd>Get-Content local-runtime\.aero\runtime-token</Cmd>
     <P>Enter your Aero password and press <b>Save &amp; pair</b>. The card should show "Paired as" with your email.</P>
+    </Advanced>
   </>),
   claude: (<>
     <P>Aero uses Claude Code on your PC, so it runs on your Claude plan with no API key. Install it and sign in once:</P>
@@ -67,12 +94,19 @@ const BODY: Record<StepId, React.ReactNode> = {
     <P>Follow the login prompt in the browser, then type <code>/exit</code>. If you'd rather use an API key, add <code>ANTHROPIC_API_KEY=...</code> to <code>local-runtime\.env</code> instead. It stays on your PC.</P>
   </>),
   remote: (<>
+    <P>The Aero Auto app turns this on for you. To check or change it, right-click the Aero icon by the clock: <b>Let my phone control this PC</b> should be ticked.</P>
+    <P>Your phone sends requests through your account, so no ports are opened on your PC. The terminal and file browser stay PC-only.</P>
+    <Advanced title="Running from source code?">
     <P>The settings file above already has <code>AERO_REMOTE_CONTROL=on</code>. Restart Aero so it takes effect: press <b>Ctrl+C</b> in the Aero window, then:</P>
     <Cmd>npm.cmd run dev</Cmd>
-    <P>Look for the line <b>"Remote control: ON"</b>. Your phone sends requests through your Supabase account, so no ports are opened on your PC. The terminal and file browser stay PC-only.</P>
+    <P>Look for the line <b>"Remote control: ON"</b>.</P>
+    </Advanced>
   </>),
   phone: (<>
-    <P>On your phone or tablet, open this address and sign in with the same account:</P>
+    <P>On an <b>Android</b> phone, install the Aero Auto app and sign in with the same account:</P>
+    <DownloadButton href={DOWNLOADS.android} icon={Download}>Download for Android</DownloadButton>
+    <Note>Android asks you to allow installs from your browser the first time. Allow it for this download only.</Note>
+    <P>On an <b>iPhone or iPad</b> (or if you'd rather not install anything), open this address and sign in:</P>
     <Cmd>{SITE}</Cmd>
     <P>To add it to your home screen, use <b>Share → Add to Home Screen</b> on iPhone/iPad or <b>⋮ → Add to Home screen</b> on Android. The top bar shows <b>PC online (remote)</b> while your PC is running Aero. Prompts and workflow runs you send from the phone run on the PC. Approve anything risky with the Approvals button.</P>
   </>),

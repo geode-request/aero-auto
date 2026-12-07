@@ -2,6 +2,7 @@
 // the user's Supabase access token; the runtime verifies both.
 import { RUNTIME_DEFAULT_URL, RUNTIME_TOKEN_HEADER } from '@aero/shared';
 import { supabase } from './supabase';
+import { desktop } from './desktop';
 
 const LS_URL = 'aero.runtimeUrl';
 const LS_TOKEN = 'aero.runtimeToken';
@@ -10,11 +11,15 @@ const safeGet = (k: string) => { try { return localStorage.getItem(k); } catch {
 const safeSet = (k: string, v: string) => { try { localStorage.setItem(k, v); } catch { /* ignore */ } };
 
 export const runtimeConfig = {
-  get url() { return safeGet(LS_URL) || (import.meta.env.VITE_RUNTIME_URL as string) || RUNTIME_DEFAULT_URL; },
+  get url() { return desktop?.runtimeUrl || safeGet(LS_URL) || (import.meta.env.VITE_RUNTIME_URL as string) || RUNTIME_DEFAULT_URL; },
   set url(v: string) { safeSet(LS_URL, v.replace(/\/$/, '')); },
-  get token() { return safeGet(LS_TOKEN) ?? ''; },
+  get token() { return desktop?.runtimeToken ?? safeGet(LS_TOKEN) ?? ''; },
   set token(v: string) { safeSet(LS_TOKEN, v.trim()); },
 };
+
+const OFFLINE_MESSAGE = desktop
+  ? 'The Aero engine on this PC is not running. Right-click the Aero icon by the clock and choose "Restart Aero engine".'
+  : 'Aero is not running on your PC. Open the Aero Auto app, or start it with "npm run dev:runtime".';
 
 export class RuntimeError extends Error {
   constructor(message: string, public status: number, public code?: string) { super(message); }
@@ -39,7 +44,7 @@ export async function rt<T = unknown>(path: string, init: { method?: string; bod
       signal: init.signal,
     });
   } catch {
-    throw new RuntimeError('Local runtime is offline. Start it with "npm run dev:runtime".', 0, 'OFFLINE');
+    throw new RuntimeError(OFFLINE_MESSAGE, 0, 'OFFLINE');
   }
   const json = await res.json().catch(() => ({}));
   if (!res.ok) throw new RuntimeError(json.error ?? res.statusText, res.status, json.code);
@@ -60,7 +65,7 @@ export async function rtStream<E = Record<string, unknown>>(path: string, body: 
     res = await fetch(`${runtimeConfig.url}${path}`, { method: 'POST', headers: await headers(), body: JSON.stringify(body), signal });
   } catch (e) {
     if (signal?.aborted) return;
-    throw new RuntimeError('Local runtime is offline. Start it with "npm run dev:runtime".', 0, 'OFFLINE');
+    throw new RuntimeError(OFFLINE_MESSAGE, 0, 'OFFLINE');
   }
   if (!res.ok || !res.body) {
     const json = await res.json().catch(() => ({}));
@@ -98,6 +103,17 @@ export async function pairRuntime(password: string) {
   const { data } = await supabase.auth.getSession();
   if (!data.session) throw new Error('Sign in first');
   return rt('/api/session/bind', { body: { password } });
+}
+
+/**
+ * Inside the Windows app: connect its built-in engine to the account that just signed in, using
+ * the password the user typed a moment ago (sent once to the engine on 127.0.0.1, never stored).
+ */
+export async function autoPairDesktop(password: string) {
+  if (!desktop) return;
+  const h = await health();
+  if (!h || h.paired) return;
+  await pairRuntime(password);
 }
 
 export async function unpairRuntime() {

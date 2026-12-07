@@ -31,7 +31,7 @@ export const config = {
   dataDir,
   workspaceRoots: (list(process.env.AERO_WORKSPACE_ROOTS).length ? list(process.env.AERO_WORKSPACE_ROOTS) : [defaultWorkspace])
     .map((p) => path.resolve(p)),
-  customMcpDir: path.join(REPO_ROOT, 'mcp-servers', 'custom'),
+  customMcpDir: process.env.AERO_CUSTOM_MCP_DIR ? path.resolve(process.env.AERO_CUSTOM_MCP_DIR) : path.join(REPO_ROOT, 'mcp-servers', 'custom'),
   terminalTimeoutMs: Number(process.env.AERO_TERMINAL_TIMEOUT_MS ?? 10 * 60_000),
   claudeCodeCommand: process.env.AERO_CLAUDE_CODE_COMMAND ?? 'claude',
   /** accept prompts and workflow runs queued from other devices (phone) via Supabase */
@@ -39,6 +39,20 @@ export const config = {
   /** mirror Claude Code sessions from this PC (Claude Desktop, CLI) into Aero conversations */
   syncClaudeSessions: ['on', 'true', '1'].includes(String(process.env.AERO_SYNC_CLAUDE_SESSIONS ?? '').toLowerCase()),
   claudeProjectsDir: path.join(process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude'), 'projects'),
+};
+
+/** True when running inside the Aero desktop app, where "node" is the app's own exe. */
+export const inDesktopApp = Boolean(process.versions.electron);
+/** The MCP bridge script that Claude Desktop / Claude Code start. */
+export const bridgeScript = process.env.AERO_BRIDGE_SCRIPT ?? path.join(RUNTIME_ROOT, 'dist', 'mcp-bridge.js');
+/**
+ * Environment a child Node process (MCP bridge, bundled MCP servers) needs. Inside the desktop
+ * app, process.execPath is Aero.exe, which only behaves like Node with ELECTRON_RUN_AS_NODE.
+ */
+export const childNodeEnv: Record<string, string> = {
+  ...(inDesktopApp ? { ELECTRON_RUN_AS_NODE: '1' } : {}),
+  ...(process.env.AERO_DATA_DIR ? { AERO_DATA_DIR: dataDir } : {}),
+  ...(process.env.AERO_PORT ? { AERO_PORT: String(process.env.AERO_PORT) } : {}),
 };
 
 if (!config.supabaseUrl || !config.supabaseKey) {

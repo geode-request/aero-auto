@@ -2,7 +2,7 @@ import express, { type Request, type Response, type NextFunction } from 'express
 import cors from 'cors';
 import crypto from 'node:crypto';
 import { RUNTIME_TOKEN_HEADER, type StreamEvent } from '@aero/shared';
-import { config, runtimeToken, RUNTIME_ROOT, mcpBridgeTokenFile } from './config.js';
+import { config, runtimeToken, RUNTIME_ROOT, mcpBridgeTokenFile, bridgeScript, childNodeEnv, inDesktopApp } from './config.js';
 import { bindWithPassword, unbindSession, boundUserId, boundEmail, db, verifyAccessToken } from './session.js';
 import { logActivity } from './activity.js';
 import { activeOperations, cancel, emergencyStop, isHalted, rateLimit, resumeOperations, track, untrack } from './control.js';
@@ -125,7 +125,8 @@ app.get('/api/status', wrap(async () => ({
   desktop_sync: config.syncClaudeSessions,
   mcp_bridge: {
     command: process.execPath,
-    args: [`--env-file-if-exists=${path.join(RUNTIME_ROOT, '.env')}`, path.join(RUNTIME_ROOT, 'dist', 'mcp-bridge.js')],
+    args: inDesktopApp ? [bridgeScript] : [`--env-file-if-exists=${path.join(RUNTIME_ROOT, '.env')}`, bridgeScript],
+    env: childNodeEnv,
     token_file: mcpBridgeTokenFile,
   },
 })));

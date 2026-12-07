@@ -1,0 +1,93 @@
+name: Build apps
+
+# Builds the Windows installer and the Android app. Pushing a tag like v0.1.0 publishes them as a
+# GitHub release; the website's download buttons always point at the latest release.
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build -w shared
+      - name: Build installer
+        working-directory: desktop
+        shell: bash
+        run: |
+          npm ci
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then npm version --no-git-tag-version --allow-same-version "${GITHUB_REF_NAME#v}"; fi
+          npm run dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: desktop/release/Aero-Auto-Setup.exe
+          if-no-files-found: error
+
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: android-actions/setup-android@v3
+      - name: Build APK
+        working-directory: android-app
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          AERO_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          AERO_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          AERO_VERSION_CODE: ${{ github.run_number }}
+        run: |
+          npm ci
+          npx cap sync android
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/aero.keystore"
+            export AERO_KEYSTORE="$RUNNER_TEMP/aero.keystore"
+          else
+            echo "::warning::No ANDROID_KEYSTORE_BASE64 secret: the APK is signed with a temporary debug key."
+          fi
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then export AERO_VERSION_NAME="${GITHUB_REF_NAME#v}"; fi
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleRelease --no-daemon
+          cp app/build/outputs/apk/release/app-release.apk "$GITHUB_WORKSPACE/Aero-Auto.apk"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android
+          path: Aero-Auto.apk
+          if-no-files-found: error
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [windows, android]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          merge-multiple: true
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 || \
+            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --title "Aero Auto $TAG" --notes "Download **Aero-Auto-Setup.exe** for Windows or **Aero-Auto.apk** for Android. Windows may warn that the app is unrecognized because it isn't code-signed yet: choose *More info* → *Run anyway*."
+          gh release upload "$TAG" Aero-Auto-Setup.exe Aero-Auto.apk --repo "$GITHUB_REPOSITORY" --clobber

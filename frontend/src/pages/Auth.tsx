@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { ArrowLeft, Check, ShieldCheck, Smartphone, TerminalSquare } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
+import { autoPairDesktop } from '@/lib/runtime';
 import { Button, Input, Field, ErrorNote, Note } from '@/components/ui';
 
 type Mode = 'signin' | 'signup' | 'reset' | 'update';
@@ -45,10 +46,12 @@ export default function AuthPage() {
       if (mode === 'signin') {
         const { error } = await supabase.auth.signInWithPassword({ email, password });
         if (error) throw error;
+        void autoPairDesktop(password).catch(() => { /* Settings shows how to connect if this fails */ });
       } else if (mode === 'signup') {
         const { data, error } = await supabase.auth.signUp({ email, password, options: { emailRedirectTo: window.location.origin + import.meta.env.BASE_URL } });
         if (error) throw error;
         if (!data.session) setInfo('Check your inbox to confirm your email, then sign in.');
+        else void autoPairDesktop(password).catch(() => {});
       } else if (mode === 'reset') {
         const { error } = await supabase.auth.resetPasswordForEmail(email, { redirectTo: window.location.origin + import.meta.env.BASE_URL });
         if (error) throw error;

@@ -1,0 +1,62 @@
+{
+  "name": "aero-auto-desktop",
+  "productName": "Aero Auto",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Aero Auto for Windows: runs the Aero engine on your PC with no setup.",
+  "author": "Aero Auto",
+  "license": "MIT",
+  "main": "main.cjs",
+  "scripts": {
+    "bundle": "node scripts/bundle.mjs",
+    "start": "npm run bundle && electron .",
+    "dist": "npm run bundle && electron-builder --win nsis --publish never"
+  },
+  "devDependencies": {
+    "electron": "^39.2.0",
+    "electron-builder": "^26.0.12",
+    "esbuild": "^0.25.0"
+  },
+  "build": {
+    "appId": "io.github.geoderequest.aeroauto",
+    "productName": "Aero Auto",
+    "executableName": "Aero Auto",
+    "directories": {
+      "output": "release",
+      "buildResources": "assets"
+    },
+    "files": [
+      "main.cjs",
+      "preload.cjs",
+      "assets/icon.png",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "build/runtime",
+        "to": "runtime"
+      },
+      {
+        "from": "build/mcp-servers",
+        "to": "mcp-servers"
+      }
+    ],
+    "win": {
+      "target": "nsis",
+      "icon": "assets/icon.png"
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "runAfterFinish": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Aero Auto",
+      "artifactName": "Aero-Auto-Setup.exe"
+    }
+  },
+  "allowScripts": {
+    "electron@39.8.10": true,
+    "esbuild@0.25.12": true
+  }
+}

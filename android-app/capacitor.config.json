@@ -1,0 +1,13 @@
+{
+  "appId": "io.github.geoderequest.aeroauto",
+  "appName": "Aero Auto",
+  "webDir": "www",
+  "server": {
+    "url": "https://geode-request.github.io/aero-auto/",
+    "cleartext": false,
+    "allowNavigation": ["geode-request.github.io", "*.supabase.co"]
+  },
+  "android": {
+    "backgroundColor": "#0b0c10"
+  }
+}
