@@ -122,6 +122,7 @@ app.get('/api/status', wrap(async () => ({
   halted: isHalted(),
   platform: process.platform,
   remote_control: config.remoteControl,
+  desktop_sync: config.syncClaudeSessions,
   mcp_bridge: {
     command: process.execPath,
     args: [`--env-file-if-exists=${path.join(RUNTIME_ROOT, '.env')}`, path.join(RUNTIME_ROOT, 'dist', 'mcp-bridge.js')],

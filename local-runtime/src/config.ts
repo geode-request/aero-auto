@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import os from 'node:os';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 
@@ -35,6 +36,9 @@ export const config = {
   claudeCodeCommand: process.env.AERO_CLAUDE_CODE_COMMAND ?? 'claude',
   /** accept prompts and workflow runs queued from other devices (phone) via Supabase */
   remoteControl: ['on', 'true', '1'].includes(String(process.env.AERO_REMOTE_CONTROL ?? '').toLowerCase()),
+  /** mirror Claude Code sessions from this PC (Claude Desktop, CLI) into Aero conversations */
+  syncClaudeSessions: ['on', 'true', '1'].includes(String(process.env.AERO_SYNC_CLAUDE_SESSIONS ?? '').toLowerCase()),
+  claudeProjectsDir: path.join(process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude'), 'projects'),
 };
 
 if (!config.supabaseUrl || !config.supabaseKey) {

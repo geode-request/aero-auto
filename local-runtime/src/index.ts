@@ -7,6 +7,7 @@ import { recoverRuns, refreshFileTriggers, startQueuePoller } from './workflows.
 import { startScheduler } from './scheduler.js';
 import { logActivity } from './activity.js';
 import { startRemote, remoteOffline } from './remote.js';
+import { startDesktopSync } from './desktopSync.js';
 
 let started = false;
 async function startBackground() {
@@ -20,6 +21,7 @@ async function startBackground() {
     startQueuePoller();
     startScheduler();
     startRemote();
+    startDesktopSync();
     await logActivity('system', 'runtime_started', `Local runtime ${config.version} online`, { roots: config.workspaceRoots });
   } catch (e) {
     console.error('[startup]', (e as Error).message);

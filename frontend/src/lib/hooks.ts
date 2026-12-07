@@ -98,6 +98,7 @@ export interface RuntimeStatus {
     mcp_connected: string[]; active_operations: { id: string; label: string }[]; paired_email?: string; platform: string;
     mcp_bridge?: { command: string; args: string[]; token_file: string };
     remote_control?: boolean;
+    desktop_sync?: boolean;
   };
   authError?: string;
   /** How this device reaches the PC: directly (same computer), via Supabase (remote), or not at all. */

@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import {
   ArrowUp, Check, ChevronRight, Copy, Paperclip, Plus, Square, Trash2, Wrench, X, ShieldAlert, AlertTriangle, Loader2,
-  MessageSquare, TerminalSquare, PanelLeft, SlidersHorizontal, FileText, FolderOpen,
+  MessageSquare, TerminalSquare, PanelLeft, SlidersHorizontal, FileText, FolderOpen, Monitor,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { MODELS, EFFORTS, type StreamEvent } from '@aero/shared';
@@ -14,7 +14,7 @@ import { Button, Select, Switch, Badge, Note, Code } from '@/components/ui';
 import { Markdown } from '@/components/Markdown';
 
 type Engine = 'claude_code' | 'chat';
-interface Conversation { id: string; title: string; model: string; agent_id: string | null; project_id: string | null; updated_at: string; engine: Engine; claude_cwd: string | null }
+interface Conversation { id: string; title: string; model: string; agent_id: string | null; project_id: string | null; updated_at: string; engine: Engine; claude_cwd: string | null; source: 'aero' | 'desktop' }
 interface Block { type: string; text?: string; id?: string; name?: string; input?: unknown; tool_use_id?: string; content?: unknown; is_error?: boolean; output?: string; source?: { media_type?: string } }
 interface Msg { id: string; role: 'user' | 'assistant'; content: Block[]; text: string; model: string | null; created_at: string }
 interface Agent { id: string; name: string; model: string }
@@ -85,6 +85,7 @@ export default function CommandCenter() {
   const textarea = useRef<HTMLTextAreaElement>(null);
 
   const apiKey = Boolean(runtime.details?.anthropic_configured);
+  const desktop = conv?.source === 'desktop';
   const canAttach = mode === 'chat' && apiKey;
 
   const setMode = async (e: Engine) => {
@@ -133,6 +134,13 @@ export default function CommandCenter() {
     const t = setInterval(check, 2000);
     return () => { stop = true; clearInterval(t); };
   }, [busy, turnStart]);
+
+  // Sessions synced from Claude Desktop keep changing on the PC: refresh while one is open.
+  useEffect(() => {
+    if (!desktop || busy || !id) return;
+    const t = setInterval(() => { void loadMessages(id); }, 5000);
+    return () => clearInterval(t);
+  }, [desktop, busy, id]);
 
   // tool results keyed by tool_use_id for rendering under each call
   const results = useMemo(() => {
@@ -246,12 +254,12 @@ export default function CommandCenter() {
       <div className="flex-1 overflow-y-auto p-1.5">
         {conversations.length === 0 && <div className="px-2 py-6 text-center text-xs text-muted">No conversations yet.</div>}
         {conversations.map((c) => {
-          const Icon = ENGINES[c.engine]?.icon ?? MessageSquare;
+          const Icon = c.source === 'desktop' ? Monitor : ENGINES[c.engine]?.icon ?? MessageSquare;
           return (
             <div key={c.id} onClick={() => nav(`/command/${c.id}`)}
               className={cn('group flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-[13px] hover:bg-sunken', c.id === id && 'bg-sunken')}>
               <Icon className={cn('size-3.5 shrink-0', c.id === id ? 'text-accent' : 'text-subtle')} />
-              <div className="min-w-0 flex-1"><div className="truncate">{c.title}</div><div className="text-[11px] text-subtle">{timeAgo(c.updated_at)}</div></div>
+              <div className="min-w-0 flex-1"><div className="truncate">{c.title}</div><div className="text-[11px] text-subtle">{c.source === 'desktop' ? 'Claude Desktop · ' : ''}{timeAgo(c.updated_at)}</div></div>
               <button className="text-subtle opacity-60 hover:text-danger lg:opacity-0 lg:group-hover:opacity-100" onClick={(e) => { e.stopPropagation(); void removeConversation(c.id); }} aria-label="Delete conversation"><Trash2 className="size-3.5" /></button>
             </div>
           );
@@ -276,7 +284,9 @@ export default function CommandCenter() {
           <Button variant="ghost" size="icon-sm" className="lg:hidden" onClick={() => setListOpen(true)} aria-label="Conversations"><PanelLeft /></Button>
           <div className="min-w-0 flex-1 truncate text-[13px] font-medium">{conv?.title ?? 'New conversation'}</div>
           {runtime.mode === 'remote' && <Badge tone={runtime.pc?.online ? 'success' : 'warn'} dot className="max-sm:hidden">{runtime.pc?.online ? 'PC online' : 'PC offline'}</Badge>}
-          <ModeSwitch mode={mode} onChange={(e) => void setMode(e)} disabled={busy} />
+          {desktop
+            ? <Badge className="gap-1.5"><Monitor className="size-3" /><span className="max-[400px]:hidden">Claude Desktop</span></Badge>
+            : <ModeSwitch mode={mode} onChange={(e) => void setMode(e)} disabled={busy} />}
           <div className="relative">
             <Button variant="ghost" size="icon-sm" onClick={() => setSettingsOpen(!settingsOpen)} aria-label="Conversation settings" title="Model, agent and project"><SlidersHorizontal /></Button>
             {settingsOpen && (<>
@@ -305,7 +315,16 @@ export default function CommandCenter() {
           <div className="mx-auto max-w-3xl px-4 py-6">
             {runtime.mode === 'none' && <Note className="mb-4">Your PC isn't connected. Conversations are saved, but Claude runs on your PC. Finish the <a className="text-accent" href={`${import.meta.env.BASE_URL}setup`}>setup guide</a> to connect it.</Note>}
             {runtime.mode === 'remote' && !runtime.pc?.online && <Note className="mb-4">Your PC is offline. Messages you send now will run as soon as Aero is running on it again.</Note>}
-            {showIntro && <Intro mode={mode} onPick={(e) => void setMode(e)} onExample={(t) => { setInput(t); textarea.current?.focus(); }} />}
+            {desktop && (
+              <div className="mb-5 flex items-start gap-2.5 rounded-xl border border-border bg-elev p-3 text-[12.5px] text-muted">
+                <Monitor className="mt-0.5 size-4 shrink-0 text-accent" />
+                <div>
+                  Synced from Claude Desktop on your PC{conv?.claude_cwd ? <> · <span className="font-mono text-[11.5px]">{conv.claude_cwd}</span></> : null}. New messages there show up here within a few seconds.
+                  Anything you send here continues the same session on your PC; if it's open in Claude Desktop, reopen it there to see the new messages.
+                </div>
+              </div>
+            )}
+            {showIntro && !desktop && <Intro mode={mode} onPick={(e) => void setMode(e)} onExample={(t) => { setInput(t); textarea.current?.focus(); }} />}
             {messages.map((m) => <MessageView key={m.id} m={m} results={results} />)}
             {live && <LiveView live={live} pending={pending} />}
           </div>
@@ -322,14 +341,14 @@ export default function CommandCenter() {
               <input ref={fileInput} type="file" multiple hidden onChange={(e) => { void onFiles(e.target.files); e.target.value = ''; }} />
               {canAttach && <Button variant="ghost" size="icon-sm" onClick={() => fileInput.current?.click()} aria-label="Attach files"><Paperclip /></Button>}
               <textarea ref={textarea} value={input} onChange={(e) => setInput(e.target.value)} rows={1}
-                placeholder={mode === 'claude_code' ? 'Ask Claude Code to do something on your PC…' : 'Message Claude…'}
+                placeholder={desktop ? 'Continue this Claude Code session…' : mode === 'claude_code' ? 'Ask Claude Code to do something on your PC…' : 'Message Claude…'}
                 onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void send(); } }}
                 className="min-h-8 flex-1 resize-none bg-transparent px-1.5 py-1.5 text-[14px] outline-none placeholder:text-subtle" />
               {busy ? <Button size="icon-sm" variant="secondary" onClick={stop} aria-label="Stop" title="Stop"><Square className="fill-current" /></Button>
                 : <Button size="icon-sm" onClick={() => void send()} disabled={!input.trim() && !attachments.length} aria-label="Send"><ArrowUp /></Button>}
             </div>
             <div className="mt-1.5 flex items-center justify-between gap-2 px-1 text-[11px] text-subtle">
-              <span className="flex min-w-0 items-center gap-1 truncate"><info.icon className="size-3 shrink-0" />{mode === 'claude_code' ? 'Claude Code · edits and commands ask for your approval' : apiKey ? 'Chat · Claude API' : 'Chat · no file or tool access'}</span>
+              <span className="flex min-w-0 items-center gap-1 truncate"><info.icon className="size-3 shrink-0" />{desktop ? 'Claude Desktop session · edits and commands ask for your approval' : mode === 'claude_code' ? 'Claude Code · edits and commands ask for your approval' : apiKey ? 'Chat · Claude API' : 'Chat · no file or tool access'}</span>
               <span className="shrink-0 max-sm:hidden">{live?.usage ? `${live.usage.input_tokens.toLocaleString()} in · ${live.usage.output_tokens.toLocaleString()} out` : 'Enter to send · Shift+Enter for a new line'}</span>
             </div>
           </div>

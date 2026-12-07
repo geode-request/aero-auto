@@ -9,6 +9,7 @@ import * as agents from './agents.js';
 import crypto from 'node:crypto';
 import { chatDir, claudeCodeVersion, runClaudeCode } from './claudecode.js';
 import { resolveSafe } from './workspace.js';
+import { skipAppended, syncSessionNow } from './desktopSync.js';
 
 const DEFAULT_SYSTEM = 'You are Claude, working inside AERO AUTO, an AI operations platform. Be direct and precise. Use tools when they help; tool calls that change things wait for the user\'s approval.';
 
@@ -70,7 +71,8 @@ export async function chatTurn(o: ChatTurnOptions): Promise<LoopResult> {
 
   try {
     let result: LoopResult;
-    const engine = o.engine ?? (conv.engine as 'claude_code' | 'chat' | undefined) ?? 'claude_code';
+    // Sessions synced from Claude Desktop are always continued as Claude Code sessions.
+    const engine = conv.source === 'desktop' ? 'claude_code' : o.engine ?? (conv.engine as 'claude_code' | 'chat' | undefined) ?? 'claude_code';
     // Normal chat goes to the Claude API when a key is set; otherwise through Claude Code
     // with every tool switched off (your Claude plan, no key needed).
     if (engine === 'chat' && config.anthropicConfigured) {
@@ -129,6 +131,7 @@ async function claudeCodeTurn(o: ChatTurnOptions, conv: Record<string, unknown>,
   if (!(await claudeCodeVersion())) {
     throw new Error('Claude Code is not installed on this PC. Install it (npm install -g @anthropic-ai/claude-code), run "claude" once to sign in, then try again.');
   }
+  if (conv.source === 'desktop') return continueDesktopSession(o, conv, c);
   const chatFolder = chatDir();
   const savedCwd = conv.claude_cwd as string | null;
   const cwd = c.plain ? chatFolder : resolveSafe((savedCwd && savedCwd !== chatFolder ? savedCwd : null) || o.cwd || config.workspaceRoots[0]);
@@ -158,7 +161,7 @@ async function claudeCodeTurn(o: ChatTurnOptions, conv: Record<string, unknown>,
     }
   };
   const run = (id: string, resume: boolean, prompt: string) => runClaudeCode(`chat-${c.taskId ?? o.conversation_id}`, prompt, cwd, emit, o.signal, {
-    taskId: c.taskId, sessionId: id, resume, model: c.model,
+    taskId: c.taskId, sessionId: id, resume, model: c.model && c.model !== 'claude-code' ? c.model : undefined,
     ...(c.plain ? { noTools: true, systemPrompt: system } : { aeroTools: true, permissionPrompt: true, appendSystemPrompt: system }),
   });
 
@@ -178,6 +181,49 @@ async function claudeCodeTurn(o: ChatTurnOptions, conv: Record<string, unknown>,
     }
   }
   // Make sure the final answer is kept (the streamed text usually already contains it).
+  const streamed = blocks.filter((b) => b.type === 'text').map((b) => String(b.text)).join('');
+  if (final && !streamed.includes(final.trim())) blocks.push({ type: 'text', text: final });
+  if (!blocks.length) blocks.push({ type: 'text', text: '(no output)' });
+  const text = blocks.filter((b) => b.type === 'text').map((b) => String(b.text)).join('').trim();
+  await db().from('messages').insert({ conversation_id: o.conversation_id, role: 'assistant', content: blocks, text, model: 'claude-code' });
+  return { text: final || text, stop_reason: 'end_turn', usage: { input_tokens: 0, output_tokens: 0 }, turns: 1 };
+}
+
+/**
+ * Continue a session that was started in Claude Desktop (or the CLI) on this PC: resume the
+ * same session id in its own folder, so the desktop transcript gets the new messages too.
+ * Edits and commands still go through Aero approvals.
+ */
+async function continueDesktopSession(o: ChatTurnOptions, conv: Record<string, unknown>, c: CcContext): Promise<LoopResult> {
+  const sessionId = conv.claude_session_id as string;
+  const cwd = conv.claude_cwd as string | null;
+  if (!config.syncClaudeSessions) throw new Error('Claude Code session sync is turned off on your PC (AERO_SYNC_CLAUDE_SESSIONS).');
+  if (!sessionId || !cwd) throw new Error('This synced session has no folder recorded, so it cannot be continued from here.');
+  await syncSessionNow(sessionId); // import anything new from the desktop first
+  const blocks: Record<string, unknown>[] = [];
+  const emit = (e: StreamEvent) => {
+    o.emit(e);
+    if (e.type === 'text') {
+      const last = blocks.at(-1);
+      if (last?.type === 'text') last.text = String(last.text) + e.text; else blocks.push({ type: 'text', text: e.text });
+    } else if (e.type === 'tool_call') {
+      blocks.push({ type: 'cc_tool', id: e.id, name: e.name.replace(/^mcp__(.+?)__/, '$1.'), input: e.input });
+      void c.setTask({ status: 'running' });
+    } else if (e.type === 'tool_result') {
+      const b = blocks.find((x) => x.type === 'cc_tool' && x.id === e.id);
+      if (b) { b.output = e.output; b.is_error = e.is_error; }
+    }
+  };
+  let final: string;
+  try {
+    final = await runClaudeCode(`chat-${c.taskId ?? o.conversation_id}`, c.firstText, cwd, emit, o.signal, {
+      taskId: c.taskId, sessionId, resume: true, sessionFolder: true, aeroTools: true, permissionPrompt: true,
+      appendSystemPrompt: 'This message was sent from Aero Auto (the user may be on their phone). Edits, commands and other actions that need permission are sent to the user as approvals in the Aero app; if one is rejected, explain instead of retrying.',
+    });
+  } finally {
+    // This run wrote to the transcript; we save its messages ourselves below.
+    skipAppended(sessionId);
+  }
   const streamed = blocks.filter((b) => b.type === 'text').map((b) => String(b.text)).join('');
   if (final && !streamed.includes(final.trim())) blocks.push({ type: 'text', text: final });
   if (!blocks.length) blocks.push({ type: 'text', text: '(no output)' });

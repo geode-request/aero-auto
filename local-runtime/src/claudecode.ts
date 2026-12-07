@@ -68,12 +68,16 @@ export interface ClaudeRunOptions {
   systemPrompt?: string;
   /** no built-in tools, MCP servers or slash commands: a plain Claude conversation */
   noTools?: boolean;
+  /** cwd is a synced desktop session's own folder (may be outside the workspace roots) */
+  sessionFolder?: boolean;
   model?: string;
 }
 
 export async function runClaudeCode(id: string, prompt: string, cwd: string | undefined, emit: (e: StreamEvent) => void, signal?: AbortSignal, opts: ClaudeRunOptions = {}) {
   // Plain chats run in Aero's own empty folder so no project files or CLAUDE.md load.
-  const dir = opts.noTools ? chatDir() : resolveSafe(cwd || config.workspaceRoots[0]);
+  const dir = opts.noTools ? chatDir()
+    : opts.sessionFolder && cwd && fs.existsSync(cwd) ? path.resolve(cwd)
+      : resolveSafe(cwd || config.workspaceRoots[0]);
   const controller = track(`cc:${id}`, 'Claude Code session', signal);
   await logActivity('agent', 'claude_code', `Claude Code: ${prompt.slice(0, 120)}`, { cwd: dir, session_id: opts.sessionId });
   const temp: string[] = [];

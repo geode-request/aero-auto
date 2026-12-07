@@ -77,6 +77,7 @@ export default function SettingsPage() {
               <div className="flex items-center gap-2"><Check ok={Boolean(d.claude_code)} />Claude Code CLI {d.claude_code ?? 'not found on PATH'}</div>
               <div className="flex items-center gap-2"><Check ok={Boolean(d.paired_email)} />Paired as {d.paired_email ?? '—'}{d.paired_email && <Button size="sm" variant="ghost" onClick={unpair}>Unpair</Button>}</div>
               <div className="flex items-center gap-2"><Check ok={!runtime.halted} />{runtime.halted ? 'Halted by emergency stop' : 'Accepting operations'}</div>
+              <div className="flex items-center gap-2 md:col-span-2"><Check ok={Boolean(d.desktop_sync)} />Claude Desktop sessions {d.desktop_sync ? 'sync: your Claude Code sessions on this PC appear in Command Center' : 'not synced: add AERO_SYNC_CLAUDE_SESSIONS=on to local-runtime/.env and restart to see them here'}</div>
               <div className="flex items-center gap-2 md:col-span-2"><Check ok={Boolean(d.remote_control)} />Remote control {d.remote_control ? 'on: you can use this site from your phone while this PC is running' : 'off: add AERO_REMOTE_CONTROL=on to local-runtime/.env and restart to use your phone as a remote'}</div>
               <div className="md:col-span-2"><div className="mb-1 text-xs text-subtle">Workspace roots</div><Code>{d.workspace_roots.join('\n')}</Code></div>
             </div>
