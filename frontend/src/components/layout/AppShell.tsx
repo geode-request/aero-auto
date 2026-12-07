@@ -1,15 +1,15 @@
 import { useEffect, useState } from 'react';
-import { NavLink, Outlet, useNavigate } from 'react-router-dom';
+import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import * as Dropdown from '@radix-ui/react-dropdown-menu';
 import {
   LayoutDashboard, Terminal as TerminalIcon, Bot, Activity, MessagesSquare, Workflow, CalendarClock, History,
   Plug, Wrench, Server, FolderKanban, Files, SquareTerminal, Radio, ShieldCheck, Settings, OctagonX, Bell,
-  Menu, Sun, Moon, LogOut, Play, ShieldAlert, Check, X, ChevronsLeft, ChevronDown, ListChecks, CircleCheck,
+  Menu, Sun, Moon, LogOut, Play, ShieldAlert, Check, X, ChevronsLeft, ChevronDown, ListChecks, CircleCheck, UserRound,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { supabase } from '@/lib/supabase';
 import { rt } from '@/lib/runtime';
-import { useRuntime, useTable, refreshRuntime } from '@/lib/hooks';
+import { useRuntime, useTable, refreshRuntime, useSession } from '@/lib/hooks';
 import { useSetupSteps } from '@/lib/setup';
 import { cn, timeAgo, errMsg } from '@/lib/utils';
 import { Button, Dialog, Badge, Code } from '@/components/ui';
@@ -137,14 +137,14 @@ function Sidebar({ collapsed, onNavigate }: { collapsed: boolean; onNavigate?: (
 function RuntimePill() {
   const s = useRuntime();
   const nav = useNavigate();
-  const state = s.mode === 'remote' ? (s.pc?.online ? { label: 'PC online (remote)', cls: 'bg-success' } : { label: 'PC offline: requests queue', cls: 'bg-warn' })
-    : !s.online ? { label: 'Runtime offline', cls: 'bg-subtle' }
-    : s.authError ? { label: 'Runtime: action needed', cls: 'bg-warn' }
-    : s.halted ? { label: 'Runtime halted', cls: 'bg-danger' }
-    : { label: 'Runtime online', cls: 'bg-success' };
+  const state = s.mode === 'remote' ? (s.pc?.online ? { label: 'PC online (remote)', short: 'PC online', cls: 'bg-success' } : { label: 'PC offline: requests queue', short: 'PC offline', cls: 'bg-warn' })
+    : !s.online ? { label: 'Runtime offline', short: 'Offline', cls: 'bg-subtle' }
+    : s.authError ? { label: 'Runtime: action needed', short: 'Action needed', cls: 'bg-warn' }
+    : s.halted ? { label: 'Runtime halted', short: 'Halted', cls: 'bg-danger' }
+    : { label: 'Runtime online', short: 'Online', cls: 'bg-success' };
   return (
-    <button onClick={() => nav('/settings')} title={s.authError ?? ''} className="flex h-7 items-center gap-2 rounded-md border border-border px-2.5 text-xs text-muted hover:bg-sunken">
-      <span className={cn('size-1.5 rounded-full', state.cls)} />{state.label}
+    <button onClick={() => nav(s.mode === 'none' ? '/setup' : '/settings')} title={s.authError ?? state.label} className="flex h-7 items-center gap-2 rounded-md border border-border px-2.5 text-xs text-muted hover:bg-sunken">
+      <span className={cn('size-1.5 shrink-0 rounded-full', state.cls)} /><span className="max-sm:hidden">{state.label}</span><span className="sm:hidden">{state.short}</span>
     </button>
   );
 }
@@ -272,10 +272,46 @@ function EmergencyStop() {
   return <Button size="sm" variant="danger" loading={busy} onClick={stop} title="Abort every running agent, workflow, command and MCP connection"><OctagonX /><span className="hidden sm:inline">Emergency stop</span></Button>;
 }
 
+function AccountMenu({ theme, setTheme }: { theme: 'dark' | 'light'; setTheme: (t: 'dark' | 'light') => void }) {
+  const { session } = useSession();
+  const nav = useNavigate();
+  const email = session?.user.email ?? '';
+  const item = 'flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-[13px] text-muted outline-none data-[highlighted]:bg-sunken data-[highlighted]:text-fg';
+  return (
+    <Dropdown.Root>
+      <Dropdown.Trigger asChild>
+        <button aria-label="Account" className="grid size-8 place-items-center rounded-full border border-border bg-sunken text-xs font-semibold uppercase text-muted hover:text-fg">
+          {email ? email[0] : <UserRound className="size-4" />}
+        </button>
+      </Dropdown.Trigger>
+      <Dropdown.Portal>
+        <Dropdown.Content align="end" sideOffset={6} className="z-50 w-60 rounded-lg border border-border bg-elev p-1 shadow-xl animate-in">
+          <div className="truncate px-2 py-1.5 text-xs text-subtle">{email}</div>
+          <Dropdown.Separator className="my-1 h-px bg-border" />
+          <Dropdown.Item className={item} onSelect={() => setTheme(theme === 'dark' ? 'light' : 'dark')}>{theme === 'dark' ? <Sun className="size-4" /> : <Moon className="size-4" />}{theme === 'dark' ? 'Light theme' : 'Dark theme'}</Dropdown.Item>
+          <Dropdown.Item className={item} onSelect={() => nav('/setup')}><ListChecks className="size-4" />Setup guide</Dropdown.Item>
+          <Dropdown.Item className={item} onSelect={() => nav('/settings')}><Settings className="size-4" />Settings</Dropdown.Item>
+          <Dropdown.Separator className="my-1 h-px bg-border" />
+          <Dropdown.Item className={item} onSelect={() => void supabase.auth.signOut()}><LogOut className="size-4" />Sign out</Dropdown.Item>
+        </Dropdown.Content>
+      </Dropdown.Portal>
+    </Dropdown.Root>
+  );
+}
+
+const TITLES: [string, string][] = [['/setup', 'Setup guide'], ...NAV.flatMap((g) => g.items.map((i) => [i.to, i.label] as [string, string]))];
+function usePageTitle() {
+  const { pathname } = useLocation();
+  const match = TITLES.filter(([to]) => (to === '/' ? pathname === '/' : pathname === to || pathname.startsWith(`${to}/`))).sort((a, b) => b[0].length - a[0].length)[0];
+  return match?.[1] ?? '';
+}
+
 export function AppShell() {
   const { theme, setTheme } = useTheme();
   const [collapsed, setCollapsed] = useState(false);
   const [mobile, setMobile] = useState(false);
+  const title = usePageTitle();
+  useEffect(() => { document.title = title ? `${title} · Aero Auto` : 'Aero Auto'; }, [title]);
   return (
     <div className="flex h-full">
       <aside className={cn('hidden shrink-0 flex-col border-r border-border bg-elev transition-[width] md:flex', collapsed ? 'w-[60px]' : 'w-[232px]')}>
@@ -298,16 +334,17 @@ export function AppShell() {
         </div>
       )}
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="flex h-12 shrink-0 items-center gap-2 border-b border-border bg-elev px-3">
-          <Button variant="ghost" size="icon" className="md:hidden" onClick={() => setMobile(true)} aria-label="Open menu"><Menu /></Button>
-          <div className="flex-1" />
+        <header className="flex h-12 shrink-0 items-center gap-1.5 border-b border-border bg-elev px-2 sm:gap-2 sm:px-3">
+          <Button variant="ghost" size="icon" className="-ml-1 md:hidden" onClick={() => setMobile(true)} aria-label="Open menu"><Menu /></Button>
+          <img src={`${import.meta.env.BASE_URL}logo.png`} alt="" className="size-7 md:hidden" />
+          <div className="min-w-0 flex-1 truncate text-[13px] font-semibold max-[420px]:hidden">{title}</div>
+          <div className="flex-1 min-[421px]:hidden" />
           <SupabasePill />
           <RuntimePill />
           <ApprovalsButton />
           <Notifications />
-          <Button variant="ghost" size="icon" onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')} aria-label="Toggle theme">{theme === 'dark' ? <Sun /> : <Moon />}</Button>
-          <Button variant="ghost" size="icon" onClick={() => supabase.auth.signOut()} aria-label="Sign out" title="Sign out"><LogOut /></Button>
           <EmergencyStop />
+          <AccountMenu theme={theme} setTheme={setTheme} />
         </header>
         <main className="min-h-0 flex-1 overflow-y-auto">
           <Outlet />

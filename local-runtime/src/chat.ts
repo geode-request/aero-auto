@@ -7,8 +7,10 @@ import { runLoop, textOf, type LoopResult, type MessageParam } from './claude.js
 import { buildTools } from './tools.js';
 import * as agents from './agents.js';
 import crypto from 'node:crypto';
-import { claudeCodeVersion, runClaudeCode } from './claudecode.js';
+import { chatDir, claudeCodeVersion, runClaudeCode } from './claudecode.js';
 import { resolveSafe } from './workspace.js';
+
+const DEFAULT_SYSTEM = 'You are Claude, working inside AERO AUTO, an AI operations platform. Be direct and precise. Use tools when they help; tool calls that change things wait for the user\'s approval.';
 
 /** Blocks that only Aero understands (Claude Code tool calls); never sent to the API. */
 const API_BLOCK = new Set(['text', 'image', 'document', 'tool_use', 'tool_result', 'thinking', 'redacted_thinking']);
@@ -22,7 +24,7 @@ export interface ChatTurnOptions {
   use_tools?: boolean;
   agent_id?: string;
   /** override the conversation's engine */
-  engine?: 'claude_code' | 'api';
+  engine?: 'claude_code' | 'chat';
   /** folder for a new Claude Code session (must be inside a workspace root) */
   cwd?: string;
   saveUserMessage: boolean;
@@ -60,7 +62,7 @@ export async function chatTurn(o: ChatTurnOptions): Promise<LoopResult> {
   }
   const setTask = (patch: Record<string, unknown>) => (taskId ? db().from('tasks').update(patch).eq('id', taskId).then(() => {}, () => {}) : Promise.resolve());
 
-  let system = agent?.system_prompt || 'You are Claude, working inside AERO AUTO, an AI operations platform. Be direct and precise. Use tools when they help; tool calls that change things wait for the user\'s approval.';
+  let system = agent?.system_prompt || DEFAULT_SYSTEM;
   if (conv.project_id) {
     const { data: p } = await db().from('projects').select('name, instructions').eq('id', conv.project_id).single();
     if (p) system += `\n\nProject "${p.name}" instructions:\n${p.instructions}`;
@@ -68,9 +70,10 @@ export async function chatTurn(o: ChatTurnOptions): Promise<LoopResult> {
 
   try {
     let result: LoopResult;
-    const engine = o.engine ?? (conv.engine as 'claude_code' | 'api' | undefined) ?? 'claude_code';
-    if (engine === 'api') {
-      if (!config.anthropicConfigured) throw new Error('This conversation uses the Claude API, but no ANTHROPIC_API_KEY is set on your PC. Switch it to Claude Code.');
+    const engine = o.engine ?? (conv.engine as 'claude_code' | 'chat' | undefined) ?? 'claude_code';
+    // Normal chat goes to the Claude API when a key is set; otherwise through Claude Code
+    // with every tool switched off (your Claude plan, no key needed).
+    if (engine === 'chat' && config.anthropicConfigured) {
       const tools = o.use_tools !== false ? await buildTools({
         serverIds: agent?.mcp_server_ids.length ? agent.mcp_server_ids : undefined,
         allowedTools: agent?.allowed_tools,
@@ -89,7 +92,7 @@ export async function chatTurn(o: ChatTurnOptions): Promise<LoopResult> {
         },
       });
     } else {
-      result = await claudeCodeTurn(o, conv, { system, firstText, taskId, setTask, model: o.model || agent?.model || undefined, transcript: messages });
+      result = await claudeCodeTurn(o, conv, { system, firstText, taskId, setTask, model: o.model || agent?.model || undefined, transcript: messages, plain: engine === 'chat' });
     }
     await db().from('conversations').update({ updated_at: new Date().toISOString() }).eq('id', o.conversation_id);
     await setTask({ status: 'completed', result: { text: result.text.slice(0, 4000) }, input_tokens: result.usage.input_tokens, output_tokens: result.usage.output_tokens, finished_at: new Date().toISOString() });
@@ -103,6 +106,8 @@ export async function chatTurn(o: ChatTurnOptions): Promise<LoopResult> {
 
 interface CcContext {
   system: string; firstText: string; taskId?: string; model?: string; transcript: MessageParam[];
+  /** plain conversation: no tools, Claude's own persona */
+  plain?: boolean;
   setTask: (patch: Record<string, unknown>) => PromiseLike<void>;
 }
 
@@ -124,14 +129,19 @@ async function claudeCodeTurn(o: ChatTurnOptions, conv: Record<string, unknown>,
   if (!(await claudeCodeVersion())) {
     throw new Error('Claude Code is not installed on this PC. Install it (npm install -g @anthropic-ai/claude-code), run "claude" once to sign in, then try again.');
   }
-  const cwd = resolveSafe((conv.claude_cwd as string | null) || o.cwd || config.workspaceRoots[0]);
-  let sessionId = conv.claude_session_id as string | null;
+  const chatFolder = chatDir();
+  const savedCwd = conv.claude_cwd as string | null;
+  const cwd = c.plain ? chatFolder : resolveSafe((savedCwd && savedCwd !== chatFolder ? savedCwd : null) || o.cwd || config.workspaceRoots[0]);
+  // A session belongs to one folder and mode; after switching modes, start a new one (with history).
+  let sessionId = savedCwd === cwd ? (conv.claude_session_id as string | null) : null;
   const newSession = async () => {
     const id = crypto.randomUUID();
     await db().from('conversations').update({ claude_session_id: id, claude_cwd: cwd }).eq('id', o.conversation_id);
     return id;
   };
-  const system = `${c.system}\n\nYou are running as a Claude Code session started from Aero Auto (the user may be on their phone). Edits, commands and other actions that need permission are sent to the user as approvals in the Aero app; if one is rejected, don't retry it, explain instead. The "aero" MCP tools manage the user's workflows, schedules and agents.`;
+  const system = c.plain
+    ? (c.system === DEFAULT_SYSTEM ? 'You are Claude, a helpful AI assistant made by Anthropic. Chat naturally and helpfully, and use Markdown when it helps.' : c.system)
+    : `${c.system}\n\nYou are running as a Claude Code session started from Aero Auto (the user may be on their phone). Edits, commands and other actions that need permission are sent to the user as approvals in the Aero app; if one is rejected, don't retry it, explain instead. The "aero" MCP tools manage the user's workflows, schedules and agents.`;
 
   const blocks: Record<string, unknown>[] = [];
   const emit = (e: StreamEvent) => {
@@ -148,7 +158,8 @@ async function claudeCodeTurn(o: ChatTurnOptions, conv: Record<string, unknown>,
     }
   };
   const run = (id: string, resume: boolean, prompt: string) => runClaudeCode(`chat-${c.taskId ?? o.conversation_id}`, prompt, cwd, emit, o.signal, {
-    aeroTools: true, permissionPrompt: true, taskId: c.taskId, sessionId: id, resume, appendSystemPrompt: system, model: c.model,
+    taskId: c.taskId, sessionId: id, resume, model: c.model,
+    ...(c.plain ? { noTools: true, systemPrompt: system } : { aeroTools: true, permissionPrompt: true, appendSystemPrompt: system }),
   });
 
   let final: string;

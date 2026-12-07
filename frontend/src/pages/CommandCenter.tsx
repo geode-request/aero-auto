@@ -1,25 +1,42 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
-import { ArrowUp, Bot, Check, ChevronRight, Copy, Paperclip, Plus, Square, Trash2, Wrench, X, ShieldAlert, AlertTriangle, Loader2, MessageSquare, TerminalSquare } from 'lucide-react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useLocation, useNavigate, useParams } from 'react-router-dom';
+import {
+  ArrowUp, Check, ChevronRight, Copy, Paperclip, Plus, Square, Trash2, Wrench, X, ShieldAlert, AlertTriangle, Loader2,
+  MessageSquare, TerminalSquare, PanelLeft, SlidersHorizontal, FileText, FolderOpen,
+} from 'lucide-react';
 import { toast } from 'sonner';
 import { MODELS, EFFORTS, type StreamEvent } from '@aero/shared';
 import { supabase } from '@/lib/supabase';
 import { rtStream } from '@/lib/runtime';
 import { useRuntime, useTable } from '@/lib/hooks';
 import { cn, errMsg, timeAgo } from '@/lib/utils';
-import { Button, Select, Switch, Badge, Empty, Note, Code } from '@/components/ui';
+import { Button, Select, Switch, Badge, Note, Code } from '@/components/ui';
 import { Markdown } from '@/components/Markdown';
 
-type Engine = 'claude_code' | 'api';
+type Engine = 'claude_code' | 'chat';
 interface Conversation { id: string; title: string; model: string; agent_id: string | null; project_id: string | null; updated_at: string; engine: Engine; claude_cwd: string | null }
 interface Block { type: string; text?: string; id?: string; name?: string; input?: unknown; tool_use_id?: string; content?: unknown; is_error?: boolean; output?: string; source?: { media_type?: string } }
 interface Msg { id: string; role: 'user' | 'assistant'; content: Block[]; text: string; model: string | null; created_at: string }
 interface Agent { id: string; name: string; model: string }
+interface PendingApproval { id: string; title: string; kind: string; detail: Record<string, unknown> }
 
 interface ToolView { id: string; name: string; input: unknown; output?: string; is_error?: boolean }
-interface LiveTurn { text: string; thinking: string; tools: ToolView[]; approvals: { id: string; title: string }[]; error?: string; usage?: { input_tokens: number; output_tokens: number }; turn: number; status?: string }
+interface LiveTurn { text: string; thinking: string; tools: ToolView[]; error?: string; usage?: { input_tokens: number; output_tokens: number }; turn: number; status?: string; startedAt: string }
 
 interface Attachment { name: string; block: Record<string, unknown> }
+
+const ENGINES: Record<Engine, { label: string; icon: typeof MessageSquare; blurb: string; examples: string[] }> = {
+  chat: {
+    label: 'Chat', icon: MessageSquare,
+    blurb: 'A normal conversation with Claude. It can\'t touch your files or run anything.',
+    examples: ['Explain how webhooks work, simply', 'Help me write a friendly reminder email', 'Give me 5 ideas for automations to set up', 'Compare SQLite and Postgres for a small app'],
+  },
+  claude_code: {
+    label: 'Claude Code', icon: TerminalSquare,
+    blurb: 'A Claude Code session on your PC. It can read your workspace and asks you before it edits a file or runs a command.',
+    examples: ['List the files in my workspace and what they do', 'Write a Python script that renames photos by date', 'Make a workflow that pings a URL every hour', 'Find and fix the bug in my latest script'],
+  },
+};
 
 async function fileToBlock(file: File): Promise<Attachment> {
   const b64 = async () => {
@@ -34,9 +51,16 @@ async function fileToBlock(file: File): Promise<Attachment> {
   return { name: file.name, block: { type: 'text', text: `<attachment name="${file.name}">\n${text}\n</attachment>` } };
 }
 
+async function decideApproval(id: string, status: 'approved' | 'rejected') {
+  const { error } = await supabase.from('approvals').update({ status, decided_at: new Date().toISOString() }).eq('id', id).eq('status', 'pending');
+  if (error) { toast.error(error.message); return; }
+  await supabase.from('activity_log').insert({ category: 'approval', event: status, message: `${status === 'approved' ? 'Approved' : 'Rejected'} approval ${id}`, data: { approval_id: id } });
+}
+
 export default function CommandCenter() {
   const { id } = useParams();
   const nav = useNavigate();
+  const location = useLocation();
   const runtime = useRuntime();
   const { rows: conversations, reload: reloadConvs } = useTable<Conversation>('conversations', { order: ['updated_at', false], limit: 100 });
   const { rows: agents } = useTable<Agent>('agents', { select: 'id, name, model', order: ['name', true] });
@@ -48,28 +72,67 @@ export default function CommandCenter() {
   const [effort, setEffort] = useState('medium');
   const [agentId, setAgentId] = useState('');
   const [useTools, setUseTools] = useState(true);
-  const [newEngine, setNewEngine] = useState<Engine>('claude_code');
+  const [newEngine, setNewEngine] = useState<Engine>(() => { try { return (localStorage.getItem('aero.engine') as Engine) || 'claude_code'; } catch { return 'claude_code'; } });
   const mode: Engine = conv?.engine ?? newEngine;
-  const setMode = async (e: Engine) => {
-    if (!conv) { setNewEngine(e); return; }
-    const { error } = await supabase.from('conversations').update({ engine: e }).eq('id', conv.id);
-    if (error) toast.error(error.message); else void reloadConvs();
-  };
   const [attachments, setAttachments] = useState<Attachment[]>([]);
   const [live, setLive] = useState<LiveTurn | null>(null);
   const [busy, setBusy] = useState(false);
+  const [listOpen, setListOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const abort = useRef<AbortController | null>(null);
-  const remoteTask = useRef<string | null>(null);
   const scroller = useRef<HTMLDivElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
+  const textarea = useRef<HTMLTextAreaElement>(null);
+
+  const apiKey = Boolean(runtime.details?.anthropic_configured);
+  const canAttach = mode === 'chat' && apiKey;
+
+  const setMode = async (e: Engine) => {
+    try { localStorage.setItem('aero.engine', e); } catch { /* ignore */ }
+    setNewEngine(e);
+    if (!conv || conv.engine === e) return;
+    const { error } = await supabase.from('conversations').update({ engine: e }).eq('id', conv.id);
+    if (error) toast.error(error.message);
+    else { void reloadConvs(); toast.success(`Switched to ${ENGINES[e].label}`, { description: 'Earlier messages come along as context.' }); }
+  };
 
   const loadMessages = async (cid: string) => {
     const { data } = await supabase.from('messages').select('*').eq('conversation_id', cid).order('created_at');
     setMessages((data ?? []) as Msg[]);
   };
-  useEffect(() => { if (id) void loadMessages(id); else setMessages([]); setLive(null); }, [id]);
+  useEffect(() => { if (id) void loadMessages(id); else setMessages([]); setLive(null); setListOpen(false); }, [id]);
   useEffect(() => { if (conv) { setModel(conv.model); setAgentId(conv.agent_id ?? ''); } }, [conv?.id]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { scroller.current?.scrollTo({ top: scroller.current.scrollHeight }); }, [messages, live]);
+  useEffect(() => { scroller.current?.scrollTo({ top: scroller.current.scrollHeight, behavior: 'smooth' }); }, [messages, live]);
+  // A prompt typed on the Dashboard: fill it in and pick its mode (not sent automatically).
+  useEffect(() => {
+    const st = location.state as { prompt?: string; engine?: Engine } | null;
+    if (!st || id) return;
+    if (st.engine) setNewEngine(st.engine);
+    if (st.prompt) setInput(st.prompt);
+    textarea.current?.focus();
+    nav(location.pathname, { replace: true, state: null });
+  }, [location.state]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Grow the composer with its content, up to a limit.
+  useLayoutEffect(() => {
+    const t = textarea.current; if (!t) return;
+    t.style.height = 'auto'; t.style.height = `${Math.min(t.scrollHeight, 200)}px`;
+  }, [input]);
+
+  // Approvals raised during the current turn, so they can be answered right in the chat.
+  const [pending, setPending] = useState<PendingApproval[]>([]);
+  const turnStart = live?.startedAt;
+  useEffect(() => {
+    if (!busy || !turnStart) { setPending([]); return; }
+    let stop = false;
+    const check = async () => {
+      const { data } = await supabase.from('approvals').select('id, title, kind, detail').eq('status', 'pending').gte('created_at', turnStart).order('created_at');
+      if (!stop) setPending((data ?? []) as PendingApproval[]);
+    };
+    void check();
+    const t = setInterval(check, 2000);
+    return () => { stop = true; clearInterval(t); };
+  }, [busy, turnStart]);
 
   // tool results keyed by tool_use_id for rendering under each call
   const results = useMemo(() => {
@@ -78,8 +141,8 @@ export default function CommandCenter() {
     return m;
   }, [messages]);
 
-  const newConversation = async (projectId?: string) => {
-    const { data, error } = await supabase.from('conversations').insert({ model, agent_id: agentId || null, project_id: projectId || null, engine: newEngine }).select('id').single();
+  const newConversation = async () => {
+    const { data, error } = await supabase.from('conversations').insert({ model, agent_id: agentId || null, engine: newEngine }).select('id').single();
     if (error) { toast.error(error.message); return null; }
     await reloadConvs();
     nav(`/command/${data.id}`);
@@ -94,17 +157,18 @@ export default function CommandCenter() {
     const content = [...attachments.map((a) => a.block), ...(text ? [{ type: 'text', text }] : [])];
     setInput(''); setAttachments([]); setBusy(true);
     setMessages((m) => [...m, { id: `tmp-${Date.now()}`, role: 'user', content: content as unknown as Block[], text, model: null, created_at: new Date().toISOString() }]);
-    const turn: LiveTurn = { text: '', thinking: '', tools: [], approvals: [], turn: 1 };
+    const turn: LiveTurn = { text: '', thinking: '', tools: [], turn: 1, startedAt: new Date(Date.now() - 5000).toISOString() };
     setLive({ ...turn });
-    abort.current = new AbortController();
+    const ctl = new AbortController();
+    abort.current = ctl;
     try {
       if (runtime.mode === 'remote') {
-        await sendRemote(cid, content, text, turn, abort.current.signal);
+        await sendRemote(cid, content, text, turn, ctl.signal);
       } else {
-        await rtStream<StreamEvent>('/api/chat', { conversation_id: cid, content, model, effort, use_tools: useTools, agent_id: agentId || undefined }, (e) => apply(turn, e), abort.current.signal);
+        await rtStream<StreamEvent>('/api/chat', { conversation_id: cid, content, model, effort, use_tools: useTools, agent_id: agentId || undefined }, (e) => apply(turn, e), ctl.signal);
       }
     } catch (e) {
-      turn.error = errMsg(e);
+      turn.error = ctl.signal.aborted ? 'Stopped' : errMsg(e);
       setLive({ ...turn });
     } finally {
       setBusy(false);
@@ -125,27 +189,24 @@ export default function CommandCenter() {
       input: { remote: true, model, effort, agent_id: agentId || undefined, use_tools: useTools },
     }).select('id').single();
     if (error) throw new Error(error.message);
-    remoteTask.current = task.id;
     const label: Record<string, string> = {
-      pending: runtime.pc?.online ? 'Sent. Waiting for your PC to pick it up…' : 'Queued. Your PC will run it when it is back online…',
-      running: 'Your PC is working on it…',
-      waiting_approval: 'Waiting for your approval (use the Approvals button at the top).',
+      pending: runtime.pc?.online ? 'Sent to your PC…' : 'Queued until your PC is back online…',
+      running: mode === 'claude_code' ? 'Claude Code is working on your PC…' : 'Claude is thinking…',
+      waiting_approval: 'Waiting for your approval…',
     };
-    try {
-      for (;;) {
-        if (signal.aborted) {
-          await supabase.from('tasks').update({ status: 'cancelled', error: 'Cancelled', finished_at: new Date().toISOString() }).eq('id', task.id).in('status', ['pending', 'running', 'waiting_approval']);
-          turn.error = 'Cancelled'; break;
-        }
-        const { data: t } = await supabase.from('tasks').select('status, error').eq('id', task.id).single();
-        const st = t?.status ?? 'pending';
-        if (st === 'completed') break;
-        if (st === 'failed' || st === 'cancelled') { turn.error = t?.error || st; break; }
-        turn.status = label[st] ?? st;
-        setLive({ ...turn });
-        await new Promise((r) => setTimeout(r, 2000));
+    for (;;) {
+      if (signal.aborted) {
+        await supabase.from('tasks').update({ status: 'cancelled', error: 'Cancelled', finished_at: new Date().toISOString() }).eq('id', task.id).in('status', ['pending', 'running', 'waiting_approval']);
+        turn.error = 'Stopped'; break;
       }
-    } finally { remoteTask.current = null; }
+      const { data: t } = await supabase.from('tasks').select('status, error').eq('id', task.id).single();
+      const st = t?.status ?? 'pending';
+      if (st === 'completed') break;
+      if (st === 'failed' || st === 'cancelled') { turn.error = t?.error || st; break; }
+      turn.status = label[st] ?? st;
+      setLive({ ...turn });
+      await new Promise((r) => setTimeout(r, 2000));
+    }
   };
 
   const apply = (turn: LiveTurn, e: StreamEvent) => {
@@ -153,9 +214,8 @@ export default function CommandCenter() {
       case 'text': turn.text += e.text; break;
       case 'thinking': turn.thinking += e.text; break;
       case 'turn': turn.turn = e.turn; if (e.turn > 1) turn.text += '\n\n'; break;
-      case 'tool_call': turn.tools.push({ id: e.id, name: e.name, input: e.input }); break;
+      case 'tool_call': turn.tools.push({ id: e.id, name: e.name.replace(/^mcp__aero__/, 'aero.'), input: e.input }); break;
       case 'tool_result': { const t = turn.tools.find((x) => x.id === e.id); if (t) { t.output = e.output; t.is_error = e.is_error; } break; }
-      case 'approval': turn.approvals.push({ id: e.approval_id, title: e.title }); toast.warning('Approval needed', { description: e.title }); break;
       case 'usage': turn.usage = e; break;
       case 'error': turn.error = e.message; break;
     }
@@ -174,82 +234,156 @@ export default function CommandCenter() {
     catch (e) { toast.error(errMsg(e)); }
   };
 
-  const runtimeReady = runtime.online && !runtime.authError;
+  const info = ENGINES[mode];
+  const showIntro = messages.length === 0 && !live;
+
+  const list = (
+    <div className="flex h-full flex-col">
+      <div className="flex items-center justify-between border-b border-border p-2.5">
+        <span className="px-1 text-xs font-semibold">Conversations</span>
+        <Button size="sm" variant="secondary" onClick={() => { nav('/command'); setListOpen(false); }}><Plus />New</Button>
+      </div>
+      <div className="flex-1 overflow-y-auto p-1.5">
+        {conversations.length === 0 && <div className="px-2 py-6 text-center text-xs text-muted">No conversations yet.</div>}
+        {conversations.map((c) => {
+          const Icon = ENGINES[c.engine]?.icon ?? MessageSquare;
+          return (
+            <div key={c.id} onClick={() => nav(`/command/${c.id}`)}
+              className={cn('group flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-[13px] hover:bg-sunken', c.id === id && 'bg-sunken')}>
+              <Icon className={cn('size-3.5 shrink-0', c.id === id ? 'text-accent' : 'text-subtle')} />
+              <div className="min-w-0 flex-1"><div className="truncate">{c.title}</div><div className="text-[11px] text-subtle">{timeAgo(c.updated_at)}</div></div>
+              <button className="text-subtle opacity-60 hover:text-danger lg:opacity-0 lg:group-hover:opacity-100" onClick={(e) => { e.stopPropagation(); void removeConversation(c.id); }} aria-label="Delete conversation"><Trash2 className="size-3.5" /></button>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
 
   return (
     <div className="flex h-full">
-      {/* conversation list */}
-      <div className="hidden w-64 shrink-0 flex-col border-r border-border bg-elev lg:flex">
-        <div className="flex items-center justify-between border-b border-border p-2.5">
-          <span className="px-1 text-xs font-semibold">Conversations</span>
-          <Button size="sm" variant="secondary" onClick={() => newConversation()}><Plus />New</Button>
+      {/* conversation list: a column on wide screens, a drawer on phones */}
+      <div className="hidden w-64 shrink-0 border-r border-border bg-elev lg:block">{list}</div>
+      {listOpen && (
+        <div className="fixed inset-0 z-40 lg:hidden" onClick={() => setListOpen(false)}>
+          <div className="absolute inset-0 bg-black/50" />
+          <div className="absolute inset-y-0 left-0 w-72 max-w-[85vw] border-r border-border bg-elev" onClick={(e) => e.stopPropagation()}>{list}</div>
         </div>
-        <div className="flex-1 overflow-y-auto p-1.5">
-          {conversations.length === 0 && <div className="px-2 py-6 text-center text-xs text-muted">No conversations yet.</div>}
-          {conversations.map((c) => (
-            <div key={c.id} onClick={() => nav(`/command/${c.id}`)}
-              className={cn('group flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-[13px] hover:bg-sunken', c.id === id && 'bg-sunken')}>
-              <MessageSquare className="size-3.5 shrink-0 text-subtle" />
-              <div className="min-w-0 flex-1"><div className="truncate">{c.title}</div><div className="text-[11px] text-subtle">{timeAgo(c.updated_at)}</div></div>
-              <button className="hidden text-subtle hover:text-danger group-hover:block" onClick={(e) => { e.stopPropagation(); void removeConversation(c.id); }} aria-label="Delete"><Trash2 className="size-3.5" /></button>
-            </div>
-          ))}
-        </div>
-      </div>
+      )}
 
-      {/* chat */}
       <div className="flex min-w-0 flex-1 flex-col">
-        <div className="flex flex-wrap items-center gap-2 border-b border-border bg-elev px-4 py-2">
-          <div className="mr-auto min-w-0 truncate text-[13px] font-medium">{conv?.title ?? 'New conversation'}</div>
-          {runtime.mode === 'remote' && <Badge tone={runtime.pc?.online ? 'success' : 'default'}>{runtime.pc?.online ? 'Remote · PC online' : 'Remote · PC offline'}</Badge>}
-          <div className="flex items-center gap-1 rounded-md border border-border p-0.5" title="Claude Code runs a real Claude Code session on your PC; Claude API uses your API key">
-            <button onClick={() => void setMode('claude_code')} className={cn('flex items-center gap-1 rounded px-2 py-0.5 text-xs', mode === 'claude_code' ? 'bg-sunken text-fg' : 'text-muted')}><TerminalSquare className="size-3" />Claude Code</button>
-            <button onClick={() => void setMode('api')} className={cn('rounded px-2 py-0.5 text-xs', mode === 'api' ? 'bg-sunken text-fg' : 'text-muted')}>Claude API</button>
+        <div className="flex items-center gap-2 border-b border-border bg-elev px-3 py-2">
+          <Button variant="ghost" size="icon-sm" className="lg:hidden" onClick={() => setListOpen(true)} aria-label="Conversations"><PanelLeft /></Button>
+          <div className="min-w-0 flex-1 truncate text-[13px] font-medium">{conv?.title ?? 'New conversation'}</div>
+          {runtime.mode === 'remote' && <Badge tone={runtime.pc?.online ? 'success' : 'warn'} dot className="max-sm:hidden">{runtime.pc?.online ? 'PC online' : 'PC offline'}</Badge>}
+          <ModeSwitch mode={mode} onChange={(e) => void setMode(e)} disabled={busy} />
+          <div className="relative">
+            <Button variant="ghost" size="icon-sm" onClick={() => setSettingsOpen(!settingsOpen)} aria-label="Conversation settings" title="Model, agent and project"><SlidersHorizontal /></Button>
+            {settingsOpen && (<>
+              <div className="fixed inset-0 z-30" onClick={() => setSettingsOpen(false)} />
+              <div className="absolute right-0 top-9 z-40 w-72 space-y-3 rounded-lg border border-border bg-elev p-3 shadow-xl animate-in">
+                <Labeled label="Model"><Select value={model} onChange={(e) => setModel(e.target.value)}>{MODELS.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}</Select></Labeled>
+                <Labeled label="Agent (custom instructions)"><Select value={agentId} onChange={(e) => setAgentId(e.target.value)}><option value="">None</option>{agents.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</Select></Labeled>
+                {conv && (
+                  <Labeled label="Project">
+                    <Select value={conv.project_id ?? ''} onChange={async (e) => { await supabase.from('conversations').update({ project_id: e.target.value || null }).eq('id', conv.id); void reloadConvs(); }}>
+                      <option value="">None</option>{projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+                    </Select>
+                  </Labeled>
+                )}
+                {mode === 'chat' && apiKey && (<>
+                  <Labeled label="Effort"><Select value={effort} onChange={(e) => setEffort(e.target.value)}>{EFFORTS.map((x) => <option key={x} value={x}>{x}</option>)}</Select></Labeled>
+                  <label className="flex items-center justify-between text-xs text-muted">Workspace and MCP tools<Switch checked={useTools} onCheckedChange={setUseTools} /></label>
+                </>)}
+                {mode === 'claude_code' && conv?.claude_cwd && <div className="flex items-center gap-1.5 text-[11px] text-subtle"><FolderOpen className="size-3.5 shrink-0" /><span className="truncate" title={conv.claude_cwd}>{conv.claude_cwd}</span></div>}
+              </div>
+            </>)}
           </div>
-          <Select value={agentId} onChange={(e) => setAgentId(e.target.value)} className="w-40"><option value="">No agent</option>{agents.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</Select>
-          <Select value={model} onChange={(e) => setModel(e.target.value)} className="w-44">{MODELS.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}</Select>
-          {mode === 'api' && (<>
-            <Select value={effort} onChange={(e) => setEffort(e.target.value)} className="w-28" title="Effort">{EFFORTS.map((x) => <option key={x} value={x}>{x}</option>)}</Select>
-            <label className="flex items-center gap-1.5 text-xs text-muted"><Switch checked={useTools} onCheckedChange={setUseTools} />Tools</label>
-          </>)}
-          {conv && (
-            <Select value={conv.project_id ?? ''} onChange={async (e) => { await supabase.from('conversations').update({ project_id: e.target.value || null }).eq('id', conv.id); void reloadConvs(); }} className="w-36" title="Project">
-              <option value="">No project</option>{projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-            </Select>
-          )}
         </div>
 
         <div ref={scroller} className="flex-1 overflow-y-auto">
           <div className="mx-auto max-w-3xl px-4 py-6">
-            {runtime.mode === 'remote' && <Note className="mb-4">Remote mode: messages are sent to your PC, which runs Claude and writes the reply here. {runtime.pc?.online ? 'Your PC is online.' : 'Your PC is offline right now; messages wait until it is back.'}</Note>}
-            {runtime.mode === 'none' && !runtimeReady && <Note className="mb-4">The local runtime is {runtime.online ? 'not paired' : 'offline'}. Conversations are saved in Supabase, but Claude runs through the runtime on your PC. Set it up in <a className="text-accent" href={`${import.meta.env.BASE_URL}settings`}>Settings</a>, or turn on remote control there to use this site from your phone.</Note>}
-            {messages.length === 0 && !live && (
-              <Empty icon={Bot} title="Start a conversation" description={mode === 'claude_code' ? `Each conversation is a real Claude Code session on your PC${conv?.claude_cwd ? ` in ${conv.claude_cwd}` : ''}. It remembers earlier messages, can read your files, and asks you in Approvals before it edits a file or runs a command.` : 'Messages go to the Claude API with your API key on your PC. Connected MCP tools and workspace tools are available; anything that changes files or runs commands waits for your approval.'} />
-            )}
+            {runtime.mode === 'none' && <Note className="mb-4">Your PC isn't connected. Conversations are saved, but Claude runs on your PC. Finish the <a className="text-accent" href={`${import.meta.env.BASE_URL}setup`}>setup guide</a> to connect it.</Note>}
+            {runtime.mode === 'remote' && !runtime.pc?.online && <Note className="mb-4">Your PC is offline. Messages you send now will run as soon as Aero is running on it again.</Note>}
+            {showIntro && <Intro mode={mode} onPick={(e) => void setMode(e)} onExample={(t) => { setInput(t); textarea.current?.focus(); }} />}
             {messages.map((m) => <MessageView key={m.id} m={m} results={results} />)}
-            {live && <LiveView live={live} />}
+            {live && <LiveView live={live} pending={pending} />}
           </div>
         </div>
 
-        <div className="border-t border-border bg-elev p-3">
+        <div className="border-t border-border bg-elev p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
           <div className="mx-auto max-w-3xl">
             {attachments.length > 0 && (
               <div className="mb-2 flex flex-wrap gap-1.5">
-                {attachments.map((a, i) => <Badge key={i} className="gap-1.5">{a.name}<button onClick={() => setAttachments((x) => x.filter((_, j) => j !== i))}><X className="size-3" /></button></Badge>)}
+                {attachments.map((a, i) => <Badge key={i} className="gap-1.5"><FileText className="size-3" />{a.name}<button onClick={() => setAttachments((x) => x.filter((_, j) => j !== i))} aria-label="Remove attachment"><X className="size-3" /></button></Badge>)}
               </div>
             )}
-            <div className="flex items-end gap-2 rounded-lg border border-border bg-sunken p-2 focus-within:border-accent">
+            <div className="flex items-end gap-2 rounded-xl border border-border bg-sunken p-2 transition-colors focus-within:border-accent">
               <input ref={fileInput} type="file" multiple hidden onChange={(e) => { void onFiles(e.target.files); e.target.value = ''; }} />
-              {mode === 'api' && <Button variant="ghost" size="icon-sm" onClick={() => fileInput.current?.click()} aria-label="Attach files"><Paperclip /></Button>}
-              <textarea value={input} onChange={(e) => setInput(e.target.value)} rows={1} placeholder={mode === 'claude_code' ? 'Ask Claude Code…  (Enter to send, Shift+Enter for a new line)' : 'Message Claude…  (Enter to send, Shift+Enter for a new line)'}
-                onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); void send(); } }}
-                className="max-h-48 min-h-8 flex-1 resize-none bg-transparent px-1 py-1.5 text-[13.5px] outline-none placeholder:text-subtle" />
-              {busy ? <Button size="icon-sm" variant="secondary" onClick={stop} aria-label="Stop"><Square className="fill-current" /></Button>
-                : <Button size="icon-sm" onClick={send} disabled={!input.trim() && !attachments.length} aria-label="Send"><ArrowUp /></Button>}
+              {canAttach && <Button variant="ghost" size="icon-sm" onClick={() => fileInput.current?.click()} aria-label="Attach files"><Paperclip /></Button>}
+              <textarea ref={textarea} value={input} onChange={(e) => setInput(e.target.value)} rows={1}
+                placeholder={mode === 'claude_code' ? 'Ask Claude Code to do something on your PC…' : 'Message Claude…'}
+                onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void send(); } }}
+                className="min-h-8 flex-1 resize-none bg-transparent px-1.5 py-1.5 text-[14px] outline-none placeholder:text-subtle" />
+              {busy ? <Button size="icon-sm" variant="secondary" onClick={stop} aria-label="Stop" title="Stop"><Square className="fill-current" /></Button>
+                : <Button size="icon-sm" onClick={() => void send()} disabled={!input.trim() && !attachments.length} aria-label="Send"><ArrowUp /></Button>}
             </div>
-            {live?.usage && <div className="mt-1.5 text-right text-[11px] text-subtle">{live.usage.input_tokens.toLocaleString()} in · {live.usage.output_tokens.toLocaleString()} out</div>}
+            <div className="mt-1.5 flex items-center justify-between gap-2 px-1 text-[11px] text-subtle">
+              <span className="flex min-w-0 items-center gap-1 truncate"><info.icon className="size-3 shrink-0" />{mode === 'claude_code' ? 'Claude Code · edits and commands ask for your approval' : apiKey ? 'Chat · Claude API' : 'Chat · no file or tool access'}</span>
+              <span className="shrink-0 max-sm:hidden">{live?.usage ? `${live.usage.input_tokens.toLocaleString()} in · ${live.usage.output_tokens.toLocaleString()} out` : 'Enter to send · Shift+Enter for a new line'}</span>
+            </div>
           </div>
         </div>
+      </div>
+    </div>
+  );
+}
+
+function Labeled({ label, children }: { label: string; children: React.ReactNode }) {
+  return <label className="block space-y-1"><span className="text-[11px] font-medium text-subtle">{label}</span>{children}</label>;
+}
+
+function ModeSwitch({ mode, onChange, disabled }: { mode: Engine; onChange: (e: Engine) => void; disabled?: boolean }) {
+  return (
+    <div className="flex shrink-0 items-center rounded-lg border border-border bg-sunken p-0.5" role="radiogroup" aria-label="Mode">
+      {(Object.keys(ENGINES) as Engine[]).map((e) => {
+        const { label, icon: Icon, blurb } = ENGINES[e];
+        return (
+          <button key={e} role="radio" aria-checked={mode === e} disabled={disabled} onClick={() => onChange(e)} title={blurb}
+            className={cn('flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition-colors disabled:opacity-60',
+              mode === e ? 'bg-elev text-fg shadow-sm' : 'text-muted hover:text-fg')}>
+            <Icon className={cn('size-3.5', mode === e && 'text-accent')} /><span className="max-[400px]:hidden">{label}</span>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+function Intro({ mode, onPick, onExample }: { mode: Engine; onPick: (e: Engine) => void; onExample: (t: string) => void }) {
+  return (
+    <div className="animate-in py-4 sm:py-10">
+      <div className="mb-6 flex flex-col items-center text-center">
+        <img src={`${import.meta.env.BASE_URL}logo.png`} alt="" className="mb-3 size-14" />
+        <h2 className="text-lg font-semibold">What would you like to do?</h2>
+        <p className="mt-1 text-[13px] text-muted">Choose how Claude works in this conversation. You can switch at any time.</p>
+      </div>
+      <div className="grid gap-2.5 sm:grid-cols-2">
+        {(Object.keys(ENGINES) as Engine[]).map((e) => {
+          const { label, icon: Icon, blurb } = ENGINES[e];
+          return (
+            <button key={e} onClick={() => onPick(e)}
+              className={cn('rounded-xl border p-3.5 text-left transition-colors', mode === e ? 'border-accent bg-accent-soft' : 'border-border bg-elev hover:border-border-strong')}>
+              <div className="flex items-center gap-2 text-[13.5px] font-semibold"><Icon className={cn('size-4', mode === e ? 'text-accent' : 'text-subtle')} />{label}{mode === e && <Check className="ml-auto size-4 text-accent" />}</div>
+              <p className="mt-1 text-[12.5px] leading-relaxed text-muted">{blurb}</p>
+            </button>
+          );
+        })}
+      </div>
+      <div className="mt-5 flex flex-wrap justify-center gap-2">
+        {ENGINES[mode].examples.map((t) => (
+          <button key={t} onClick={() => onExample(t)} className="rounded-full border border-border bg-elev px-3 py-1.5 text-[12.5px] text-muted hover:border-border-strong hover:text-fg">{t}</button>
+        ))}
       </div>
     </div>
   );
@@ -260,16 +394,28 @@ function CopyBtn({ text }: { text: string }) {
   return <button className="flex items-center gap-1 text-[11px] text-subtle hover:text-fg" onClick={() => { void navigator.clipboard.writeText(text); setOk(true); setTimeout(() => setOk(false), 1200); }}>{ok ? <Check className="size-3" /> : <Copy className="size-3" />}{ok ? 'Copied' : 'Copy'}</button>;
 }
 
+/** Short summary of what a tool call did: the command, file, pattern or URL. */
+function toolSummary(t: ToolView): string {
+  const i = (t.input ?? {}) as Record<string, unknown>;
+  if (typeof i.command === 'string') return i.command;
+  const v = i.file_path ?? i.path ?? i.pattern ?? i.url ?? i.query ?? i.description;
+  if (typeof v !== 'string') return '';
+  const parts = v.split(/[\\/]/);
+  return parts.length > 3 ? `…/${parts.slice(-2).join('/')}` : v;
+}
+
 function ToolCard({ t }: { t: ToolView }) {
   const [open, setOpen] = useState(false);
   const pending = t.output === undefined;
+  const summary = toolSummary(t);
   return (
-    <div className="my-2 rounded-md border border-border bg-elev text-xs">
-      <button onClick={() => setOpen(!open)} className="flex w-full items-center gap-2 px-3 py-2 text-left">
-        <ChevronRight className={cn('size-3.5 text-subtle transition-transform', open && 'rotate-90')} />
-        <Wrench className="size-3.5 text-subtle" />
-        <span className="font-mono">{t.name}</span>
-        <span className="ml-auto">{pending ? <Loader2 className="size-3.5 animate-spin text-subtle" /> : t.is_error ? <Badge tone="danger">error</Badge> : <Badge tone="success">done</Badge>}</span>
+    <div className="my-1.5 rounded-lg border border-border bg-elev text-xs">
+      <button onClick={() => setOpen(!open)} className="flex w-full items-center gap-2 px-3 py-1.5 text-left">
+        <ChevronRight className={cn('size-3.5 shrink-0 text-subtle transition-transform', open && 'rotate-90')} />
+        <Wrench className="size-3.5 shrink-0 text-subtle" />
+        <span className="shrink-0 font-mono font-medium">{t.name}</span>
+        {summary && <span className="min-w-0 truncate font-mono text-subtle">{summary}</span>}
+        <span className="ml-auto shrink-0">{pending ? <Loader2 className="size-3.5 animate-spin text-subtle" /> : t.is_error ? <Badge tone="danger">error</Badge> : <Check className="size-3.5 text-success" />}</span>
       </button>
       {open && (
         <div className="space-y-2 border-t border-border p-3">
@@ -287,7 +433,7 @@ function MessageView({ m, results }: { m: Msg; results: Map<string, Block> }) {
     const files = m.content.filter((b) => b.type === 'image' || b.type === 'document').length + m.content.filter((b) => b.type === 'text' && b.text?.startsWith('<attachment')).length;
     return (
       <div className="mb-5 flex justify-end animate-in">
-        <div className="max-w-[85%] rounded-lg bg-accent-soft px-3.5 py-2 text-[13.5px] whitespace-pre-wrap">
+        <div className="max-w-[85%] rounded-2xl rounded-br-md bg-accent-soft px-3.5 py-2 text-[14px] whitespace-pre-wrap">
           {m.text || m.content.filter((b) => b.type === 'text' && !b.text?.startsWith('<attachment')).map((b) => b.text).join('\n')}
           {files > 0 && <div className="mt-1 text-[11px] text-muted">{files} attachment{files > 1 ? 's' : ''}</div>}
         </div>
@@ -296,7 +442,7 @@ function MessageView({ m, results }: { m: Msg; results: Map<string, Block> }) {
   }
   const text = m.content.filter((b) => b.type === 'text').map((b) => b.text).join('');
   const parts = m.content.map((b, i) => {
-    if (b.type === 'text' && b.text) return <Markdown key={i}>{b.text}</Markdown>;
+    if (b.type === 'text' && b.text?.trim()) return <Markdown key={i}>{b.text}</Markdown>;
     if (b.type === 'cc_tool') return <ToolCard key={i} t={{ id: b.id ?? String(i), name: b.name ?? 'tool', input: b.input, output: b.output ?? '(no result recorded)', is_error: b.is_error }} />;
     if (b.type === 'tool_use') {
       const r = results.get(b.id!);
@@ -306,23 +452,55 @@ function MessageView({ m, results }: { m: Msg; results: Map<string, Block> }) {
     return null;
   });
   return (
-    <div className="mb-5 animate-in">
+    <div className="group mb-6 animate-in">
       {parts}
-      {text && <div className="mt-1 flex items-center gap-3"><CopyBtn text={text} />{m.model && <span className="text-[11px] text-subtle">{m.model}</span>}</div>}
+      {text && (
+        <div className="mt-1 flex items-center gap-3 opacity-70 transition-opacity group-hover:opacity-100">
+          <CopyBtn text={text} />
+          {m.model && <span className="flex items-center gap-1 text-[11px] text-subtle">{m.model === 'claude-code' ? <><TerminalSquare className="size-3" />Claude Code</> : m.model}</span>}
+        </div>
+      )}
     </div>
   );
 }
 
-function LiveView({ live }: { live: LiveTurn }) {
+function ApprovalCard({ a }: { a: PendingApproval }) {
+  const [busy, setBusy] = useState<'approved' | 'rejected' | null>(null);
+  const input = (a.detail?.input ?? a.detail) as Record<string, unknown> | undefined;
+  const pick = (k: string) => (typeof input?.[k] === 'string' ? String(input[k]).slice(0, 800) : null);
+  const preview = pick('command') ?? pick('new_string') ?? pick('content');
+  const decide = async (s: 'approved' | 'rejected') => { setBusy(s); await decideApproval(a.id, s); };
+  return (
+    <div className="my-2 rounded-xl border border-warn/50 bg-warn/5 p-3 animate-in">
+      <div className="flex items-start gap-2 text-[13px]"><ShieldAlert className="mt-0.5 size-4 shrink-0 text-warn" /><span className="font-medium">{a.title}</span></div>
+      {preview && <Code className="mt-2 max-h-40 whitespace-pre-wrap">{preview}</Code>}
+      <div className="mt-2.5 flex gap-2">
+        <Button size="sm" loading={busy === 'approved'} disabled={Boolean(busy)} onClick={() => void decide('approved')}><Check />Approve</Button>
+        <Button size="sm" variant="outline" loading={busy === 'rejected'} disabled={Boolean(busy)} onClick={() => void decide('rejected')}><X />Reject</Button>
+      </div>
+    </div>
+  );
+}
+
+function LiveView({ live, pending }: { live: LiveTurn; pending: PendingApproval[] }) {
+  const working = !live.error;
   return (
     <div className="mb-5">
       {live.thinking && !live.text && <div className="mb-2 line-clamp-3 border-l-2 border-border pl-3 text-xs italic text-subtle">{live.thinking.slice(-400)}</div>}
-      {live.text ? <Markdown>{live.text}</Markdown> : !live.error && <div className="flex items-center gap-2 text-xs text-subtle"><Loader2 className="size-3.5 animate-spin" />{live.status ?? (live.turn > 1 ? `Working (step ${live.turn})…` : 'Thinking…')}</div>}
+      {live.text && <Markdown>{live.text}</Markdown>}
       {live.tools.map((t) => <ToolCard key={t.id} t={t} />)}
-      {live.approvals.map((a) => (
-        <div key={a.id} className="my-2 flex items-center gap-2 rounded-md border border-warn/40 px-3 py-2 text-xs text-warn"><ShieldAlert className="size-3.5" />Waiting for approval: {a.title} — use the Approvals button in the top bar.</div>
-      ))}
-      {live.error && <div className="my-2 flex items-center gap-2 rounded-md border border-danger/40 px-3 py-2 text-xs text-danger"><AlertTriangle className="size-3.5" />{live.error}</div>}
+      {pending.map((a) => <ApprovalCard key={a.id} a={a} />)}
+      {working && !pending.length && (
+        <div className="mt-2 flex items-center gap-2 text-xs text-subtle">
+          <span className="flex gap-1">
+            <span className="size-1.5 animate-pulse rounded-full bg-accent" />
+            <span className="size-1.5 animate-pulse rounded-full bg-accent [animation-delay:150ms]" />
+            <span className="size-1.5 animate-pulse rounded-full bg-accent [animation-delay:300ms]" />
+          </span>
+          {live.status ?? (live.tools.some((t) => t.output === undefined) ? 'Working…' : live.text ? 'Writing…' : 'Thinking…')}
+        </div>
+      )}
+      {live.error && <div className="my-2 flex items-center gap-2 rounded-lg border border-danger/40 px-3 py-2 text-xs text-danger"><AlertTriangle className="size-3.5 shrink-0" />{live.error}</div>}
     </div>
   );
 }

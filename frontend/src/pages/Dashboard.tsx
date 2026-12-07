@@ -1,6 +1,7 @@
 import { Link, useNavigate } from 'react-router-dom';
-import { Bot, Plug, Wrench, Workflow, CalendarClock, CheckCircle2, XCircle, Activity, MessageSquarePlus, Plus, FolderPlus, Cpu, Database } from 'lucide-react';
-import { useCount, useRuntime, useTable } from '@/lib/hooks';
+import { useState } from 'react';
+import { Bot, Plug, Wrench, Workflow, CalendarClock, CheckCircle2, XCircle, Activity, MessageSquarePlus, Plus, FolderPlus, Cpu, Database, ArrowUp, MessageSquare, TerminalSquare } from 'lucide-react';
+import { useCount, useRuntime, useSession, useTable } from '@/lib/hooks';
 import { Card, CardHeader, Stat, Button, Badge, Empty, PageHeader } from '@/components/ui';
 import { timeAgo, cn } from '@/lib/utils';
 
@@ -22,12 +23,52 @@ export default function Dashboard() {
   const failedTasks = useCount('tasks', [['status', 'eq', 'failed']]);
   const { rows: logs, loading } = useTable<Log>('activity_log', { order: ['created_at', false], limit: 12 });
   const sum = (a: number | null, b: number | null) => (a == null || b == null ? null : a + b);
+  const { session } = useSession();
+  const [ask, setAsk] = useState('');
+  const [engine, setEngine] = useState<'chat' | 'claude_code'>(() => { try { return (localStorage.getItem('aero.engine') as 'chat') || 'claude_code'; } catch { return 'claude_code'; } });
+  const hour = new Date().getHours();
+  const greeting = hour < 5 ? 'Up late' : hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening';
+  const name = (session?.user.user_metadata?.display_name as string | undefined) || session?.user.email?.split('@')[0];
+  const go = () => {
+    try { localStorage.setItem('aero.engine', engine); } catch { /* ignore */ }
+    nav('/command', { state: { prompt: ask.trim(), engine } });
+  };
+  const pcOnline = rt.mode === 'direct' ? !rt.authError : Boolean(rt.pc?.online);
+  const pcText = rt.mode === 'direct' ? (rt.authError ? 'Needs pairing' : rt.halted ? 'Halted' : `Online on this PC · v${rt.version}`)
+    : rt.mode === 'remote' ? (rt.pc?.online ? 'Online (remote control)' : 'Offline: requests will queue')
+    : rt.online ? 'Needs pairing' : 'Not connected';
 
   return (
     <div className="mx-auto max-w-7xl p-5 md:p-7">
-      <PageHeader title="Dashboard" description="Live overview of your agents, automations and integrations." actions={<>
+      <div className="mb-6 overflow-hidden rounded-2xl border border-border bg-elev p-5 sm:p-6">
+        <div className="flex items-center gap-3">
+          <img src={`${import.meta.env.BASE_URL}logo.png`} alt="" className="size-10 sm:size-12" />
+          <div className="min-w-0">
+            <h1 className="truncate text-lg font-semibold sm:text-xl">{greeting}{name ? `, ${name}` : ''}</h1>
+            <p className="text-[13px] text-muted">What should Claude do for you?</p>
+          </div>
+        </div>
+        <form className="mt-4" onSubmit={(e) => { e.preventDefault(); go(); }}>
+          <div className="flex items-center gap-2 rounded-xl border border-border bg-sunken p-1.5 pl-3 focus-within:border-accent">
+            <input value={ask} onChange={(e) => setAsk(e.target.value)} placeholder={engine === 'claude_code' ? 'Ask Claude Code to do something on your PC…' : 'Ask Claude anything…'}
+              className="min-w-0 flex-1 bg-transparent py-1.5 text-[14px] outline-none placeholder:text-subtle" />
+            <Button type="submit" size="icon-sm" aria-label="Start"><ArrowUp /></Button>
+          </div>
+          <div className="mt-2 flex flex-wrap items-center gap-1.5">
+            {([['chat', 'Chat', MessageSquare], ['claude_code', 'Claude Code', TerminalSquare]] as const).map(([k, label, Icon]) => (
+              <button key={k} type="button" onClick={() => setEngine(k)}
+                className={cn('flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs transition-colors', engine === k ? 'border-accent bg-accent-soft text-fg' : 'border-border text-muted hover:text-fg')}>
+                <Icon className="size-3.5" />{label}
+              </button>
+            ))}
+            <span className="ml-auto flex items-center gap-1.5 text-xs text-subtle"><span className={cn('size-1.5 rounded-full', pcOnline ? 'bg-success' : 'bg-subtle')} />Your PC: {pcText}</span>
+          </div>
+        </form>
+      </div>
+
+      <PageHeader title="Overview" description="Your agents, automations and integrations at a glance." actions={<>
         <Button variant="secondary" onClick={() => nav('/projects?new=1')}><FolderPlus />Project</Button>
-        <Button onClick={() => nav('/command')}><MessageSquarePlus />New conversation</Button>
+        <Button variant="secondary" onClick={() => nav('/command')}><MessageSquarePlus />Conversations</Button>
       </>} />
 
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
@@ -64,11 +105,11 @@ export default function Dashboard() {
           <Card>
             <CardHeader title="System status" icon={Cpu} />
             <div className="space-y-2.5 p-4 text-[13px]">
-              <Row label="Local runtime" ok={rt.online && !rt.authError} text={!rt.online ? 'Offline' : rt.authError ? 'Needs pairing' : rt.halted ? 'Halted' : `Online · v${rt.version}`} />
+              <Row label="Your PC" ok={pcOnline} text={pcText} />
               <Row label="Supabase" ok={totalAgents != null} text={totalAgents != null ? 'Connected' : 'Checking…'} />
-              <Row label="Claude API" ok={Boolean(rt.details?.anthropic_configured)} text={rt.details ? (rt.details.anthropic_configured ? 'Key configured' : 'No API key') : 'Unknown (runtime offline)'} />
-              <Row label="Claude Code CLI" ok={Boolean(rt.details?.claude_code)} text={rt.details?.claude_code ?? 'Not detected'} />
-              {!rt.online && <Button variant="secondary" size="sm" className="mt-1 w-full" onClick={() => nav('/settings')}>Set up local runtime</Button>}
+              {rt.details && <Row label="Claude Code" ok={Boolean(rt.details.claude_code)} text={rt.details.claude_code ?? 'Not detected'} />}
+              {rt.details && <Row label="Claude API key" ok={rt.details.anthropic_configured} text={rt.details.anthropic_configured ? 'Configured' : 'Not set (optional)'} />}
+              {rt.mode === 'none' && <Button variant="secondary" size="sm" className="mt-1 w-full" onClick={() => nav('/setup')}>Connect your PC</Button>}
             </div>
           </Card>
           <Card>

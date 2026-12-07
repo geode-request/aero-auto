@@ -19,7 +19,7 @@ export function claudeCodeVersion(): Promise<string | null> {
 }
 
 /** With shell:true on Windows, arguments are joined unquoted; quote ones with spaces. Only pass simple values. */
-const winQuote = (args: string[]) => (process.platform === 'win32' ? args.map((a) => (/\s/.test(a) ? `"${a}"` : a)) : args);
+const winQuote = (args: string[]) => (process.platform === 'win32' ? args.map((a) => (a === '' || /\s/.test(a) ? `"${a}"` : a)) : args);
 
 /** Kill the CLI and everything it started (on Windows the direct child is only cmd.exe). */
 function killTree(child: ReturnType<typeof spawn>) {
@@ -46,6 +46,13 @@ function aeroMcpArgs(runId: string, opts: { permissionPrompt?: boolean; taskId?:
   return { args, file };
 }
 
+/** Folder for plain chat sessions (no tools, so nothing is read from it). */
+export function chatDir() {
+  const d = path.join(config.dataDir, 'chat');
+  fs.mkdirSync(d, { recursive: true });
+  return d;
+}
+
 export interface ClaudeRunOptions {
   /** give the run Aero's MCP tools */
   aeroTools?: boolean;
@@ -57,18 +64,24 @@ export interface ClaudeRunOptions {
   resume?: boolean;
   /** extra system prompt text (passed via a file, never on the command line) */
   appendSystemPrompt?: string;
+  /** replace Claude Code's system prompt entirely (plain chat) */
+  systemPrompt?: string;
+  /** no built-in tools, MCP servers or slash commands: a plain Claude conversation */
+  noTools?: boolean;
   model?: string;
 }
 
 export async function runClaudeCode(id: string, prompt: string, cwd: string | undefined, emit: (e: StreamEvent) => void, signal?: AbortSignal, opts: ClaudeRunOptions = {}) {
-  const dir = resolveSafe(cwd || config.workspaceRoots[0]);
+  // Plain chats run in Aero's own empty folder so no project files or CLAUDE.md load.
+  const dir = opts.noTools ? chatDir() : resolveSafe(cwd || config.workspaceRoots[0]);
   const controller = track(`cc:${id}`, 'Claude Code session', signal);
   await logActivity('agent', 'claude_code', `Claude Code: ${prompt.slice(0, 120)}`, { cwd: dir, session_id: opts.sessionId });
   const temp: string[] = [];
   // Default permission mode: anything that needs permission is denied, unless a
   // permission prompt tool (Aero approvals) is given.
   const args = ['-p', '--output-format', 'stream-json', '--verbose'];
-  if (opts.aeroTools || opts.permissionPrompt) {
+  if (opts.noTools) args.push('--tools', '', '--strict-mcp-config', '--disable-slash-commands');
+  else if (opts.aeroTools || opts.permissionPrompt) {
     const m = aeroMcpArgs(id, opts);
     args.push(...m.args);
     if (m.file) temp.push(m.file);
@@ -78,7 +91,12 @@ export async function runClaudeCode(id: string, prompt: string, cwd: string | un
     args.push(opts.resume ? '--resume' : '--session-id', opts.sessionId);
   }
   if (opts.model && /^[a-z0-9.-]+$/i.test(opts.model)) args.push('--model', opts.model);
-  if (opts.appendSystemPrompt) {
+  if (opts.systemPrompt) {
+    const f = path.join(config.dataDir, `claude-system-${id.replace(/[^\w-]/g, '')}.md`);
+    fs.writeFileSync(f, opts.systemPrompt);
+    temp.push(f);
+    args.push('--system-prompt-file', f);
+  } else if (opts.appendSystemPrompt) {
     const f = path.join(config.dataDir, `claude-system-${id.replace(/[^\w-]/g, '')}.md`);
     fs.writeFileSync(f, opts.appendSystemPrompt);
     temp.push(f);
