@@ -1,7 +1,7 @@
 // Aero Auto intro video: ask from your phone -> your PC runs it in Claude Code ->
 // you approve the risky step -> done. 1600x1000, 30 fps, loops on the home page.
 import React from 'react';
-import { AbsoluteFill, Easing, Img, interpolate, spring, staticFile, useCurrentFrame, useVideoConfig } from 'remotion';
+import { AbsoluteFill, Audio, Easing, Img, Sequence, interpolate, spring, staticFile, useCurrentFrame, useVideoConfig } from 'remotion';
 
 export const DURATION = 960;
 
@@ -257,6 +257,42 @@ const EndCard: React.FC<{ f: number }> = ({ f }) => {
   );
 };
 
+// ---- sound -------------------------------------------------------------------------------------
+// [frame, sound, volume]. Sounds are made by scripts/make-sfx.mjs. Frames match the visuals above.
+const SFX: [number, string, number][] = [
+  [2, 'logo', 0.55],
+  [58, 'whoosh', 0.25],
+  // typing on the phone (95-172), alternating key sounds with slight timing variation
+  ...Array.from({ length: 25 }, (_, i): [number, string, number] => [96 + i * 3 + (i % 3 === 1 ? 1 : 0), i % 2 ? 'key2' : 'key1', 0.32 + (i % 4) * 0.04]),
+  [176, 'tap', 0.5],
+  [179, 'whoosh', 0.6],
+  [202, 'pop', 0.35],
+  [258, 'pop', 0.45],
+  [300, 'pop', 0.25], [335, 'tick', 0.4],
+  [345, 'pop', 0.25], [378, 'tick', 0.4],
+  [470, 'pop', 0.25], [500, 'tick', 0.4],
+  [515, 'alert', 0.6],
+  [560, 'pop', 0.4],
+  [618, 'tap', 0.7],
+  [614, 'whoosh', 0.35],
+  [627, 'approve', 0.55],
+  [640, 'pop', 0.25], [688, 'tick', 0.45],
+  ...Array.from({ length: 6 }, (_, i): [number, string, number] => [697 + i * 4, 'pop', 0.18]),
+  [722, 'whoosh', 0.3],
+  [730, 'success', 0.55],
+  [736, 'pop', 0.35],
+  [848, 'logo', 0.5],
+];
+const SoundTrack: React.FC = () => (
+  <>
+    {SFX.map(([at, name, volume], i) => (
+      <Sequence key={i} from={at} durationInFrames={60} layout="none">
+        <Audio src={staticFile(`sfx/${name}.wav`)} volume={Math.min(1, volume * (name === 'logo' ? 0.6 : 2))} />
+      </Sequence>
+    ))}
+  </>
+);
+
 export const Intro: React.FC = () => {
   const f = useCurrentFrame();
   const stage = Math.min(fade(f, 58, 14), fadeOut(f, 832, 14));
@@ -275,6 +311,7 @@ export const Intro: React.FC = () => {
         </AbsoluteFill>
       )}
       <EndCard f={f} />
+      <SoundTrack />
     </AbsoluteFill>
   );
 };

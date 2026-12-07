@@ -3,9 +3,10 @@
 import { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { Link, useLocation, type LinkProps } from 'react-router-dom';
 import { useTheme } from '@/components/layout/AppShell';
+import { sfx, setSoundsOn, useSoundsOn } from '@/lib/sfx';
 import {
   ArrowRight, Bot, Check, ChevronDown, ChevronRight, CircleHelp, Lock, MessageSquare, Monitor, Moon, Plug, ShieldCheck, Smartphone,
-  Sun, Tag, Workflow, CalendarClock, Sparkles, Code, Laptop, Link2,
+  Sun, Tag, Volume2, VolumeX, Maximize, Minimize, Play, Workflow, CalendarClock, Sparkles, Code, Laptop, Link2,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
@@ -75,19 +76,45 @@ function ThemeButton({ className }: { className?: string }) {
   const { theme, setTheme } = useTheme();
   const dark = theme === 'dark';
   return (
-    <button type="button" onClick={() => setTheme(dark ? 'light' : 'dark')} aria-label={dark ? 'Switch to light theme' : 'Switch to dark theme'} title={dark ? 'Light theme' : 'Dark theme'}
+    <button type="button" data-sfx="toggle" onClick={() => setTheme(dark ? 'light' : 'dark')} aria-label={dark ? 'Switch to light theme' : 'Switch to dark theme'} title={dark ? 'Light theme' : 'Dark theme'}
       className={cn('grid size-9 place-items-center rounded-lg text-muted transition-colors hover:bg-sunken hover:text-fg', className)}>
       {dark ? <Sun className="size-[18px]" /> : <Moon className="size-[18px]" />}
     </button>
   );
 }
 
+function SoundButton({ className }: { className?: string }) {
+  const on = useSoundsOn();
+  return (
+    <button type="button" data-sfx="none" onClick={() => { setSoundsOn(!on); if (!on) sfx.toggle(); }} aria-pressed={on}
+      aria-label={on ? 'Turn menu sounds off' : 'Turn menu sounds on'} title={on ? 'Sounds on' : 'Sounds off'}
+      className={cn('grid size-9 place-items-center rounded-lg text-muted transition-colors hover:bg-sunken hover:text-fg', className)}>
+      {on ? <Volume2 className="size-[18px]" /> : <VolumeX className="size-[18px]" />}
+    </button>
+  );
+}
+
+/** Sound for every link and button inside a menu: a soft tick on mouse hover, a click on press. */
+const menuSounds = {
+  onPointerOver(e: React.PointerEvent) {
+    if (e.pointerType !== 'mouse') return;
+    const el = (e.target as HTMLElement).closest('a,button');
+    const from = (e.relatedTarget as HTMLElement | null)?.closest?.('a,button');
+    if (el && el !== from) sfx.hover();
+  },
+  onClickCapture(e: React.MouseEvent) {
+    const el = (e.target as HTMLElement).closest<HTMLElement>('a,button');
+    if (!el || el.dataset.sfx === 'none') return;
+    if (el.dataset.sfx === 'toggle') sfx.toggle(); else sfx.click();
+  },
+};
+
 function SiteHeader({ scrolled, active, open, setOpen }: { scrolled: boolean; active: string | null; open: boolean; setOpen: (v: boolean) => void }) {
   const session = useSignedIn();
   const solid = scrolled || open;
   return (
     <>
-      <header className={cn('sticky top-0 z-40 border-b transition-[background-color,border-color,box-shadow] duration-300',
+      <header {...menuSounds} className={cn('sticky top-0 z-40 border-b transition-[background-color,border-color,box-shadow] duration-300',
         solid ? 'border-border bg-bg/85 shadow-[0_10px_30px_-18px_rgba(0,0,0,0.5)] backdrop-blur-xl' : 'border-transparent bg-transparent')}>
         <div className="relative mx-auto flex h-16 max-w-6xl items-center gap-4 px-5">
           <Brand />
@@ -103,6 +130,7 @@ function SiteHeader({ scrolled, active, open, setOpen }: { scrolled: boolean; ac
             })}
           </nav>
           <div className="ml-auto flex items-center gap-1.5">
+            <SoundButton className="hidden sm:grid" />
             <ThemeButton className="hidden sm:grid" />
             <div className="hidden items-center gap-1.5 lg:flex">
               {session ? <Link to="/" className={btn('primary')}>Open app<ArrowRight className="size-3.5" /></Link> : (<>
@@ -110,7 +138,7 @@ function SiteHeader({ scrolled, active, open, setOpen }: { scrolled: boolean; ac
                 <Link to="/login?signup" className={cn(btn('primary'), 'group')}>Get started<ArrowRight className="size-3.5 transition-transform group-hover:translate-x-0.5" /></Link>
               </>)}
             </div>
-            <button type="button" onClick={() => setOpen(!open)} aria-expanded={open} aria-controls="site-menu" aria-label={open ? 'Close menu' : 'Open menu'}
+            <button type="button" data-sfx="none" onClick={() => { (open ? sfx.close : sfx.open)(); setOpen(!open); }} aria-expanded={open} aria-controls="site-menu" aria-label={open ? 'Close menu' : 'Open menu'}
               className="relative grid size-10 place-items-center rounded-lg text-fg transition-colors hover:bg-sunken lg:hidden">
               <span className={cn('absolute h-[2px] w-5 rounded-full bg-current transition-transform duration-300', open ? 'rotate-45' : '-translate-y-[6px]')} />
               <span className={cn('absolute h-[2px] w-5 rounded-full bg-current transition-opacity duration-200', open && 'opacity-0')} />
@@ -121,7 +149,7 @@ function SiteHeader({ scrolled, active, open, setOpen }: { scrolled: boolean; ac
       </header>
 
       {/* phone / tablet menu (outside the header: its backdrop blur would trap a fixed child) */}
-      <div id="site-menu" aria-hidden={!open} inert={!open}
+      <div id="site-menu" {...menuSounds} aria-hidden={!open} inert={!open}
         className={cn('fixed inset-x-0 bottom-0 top-16 z-30 flex flex-col bg-bg/95 backdrop-blur-xl transition-opacity duration-300 lg:hidden', open ? 'opacity-100' : 'pointer-events-none opacity-0')}>
         <nav aria-label="Main" className="flex-1 overflow-y-auto px-4 pt-3">
           {NAV.map((n, i) => {
@@ -147,7 +175,7 @@ function SiteHeader({ scrolled, active, open, setOpen }: { scrolled: boolean; ac
           </div>
           <div className="mt-3 flex items-center justify-between text-[12.5px] text-muted">
             <a href={REPO_URL} target="_blank" rel="noreferrer" className="hover:text-fg">Source on GitHub</a>
-            <span className="flex items-center gap-1">Theme<ThemeButton /></span>
+            <span className="flex items-center gap-1">Sounds<SoundButton /><span className="ml-2">Theme</span><ThemeButton /></span>
           </div>
         </div>
       </div>
@@ -157,7 +185,7 @@ function SiteHeader({ scrolled, active, open, setOpen }: { scrolled: boolean; ac
 
 function SiteFooter() {
   return (
-    <footer className="border-t border-border">
+    <footer {...menuSounds} className="border-t border-border">
       <div className="mx-auto grid max-w-6xl gap-8 px-5 py-10 sm:grid-cols-[1.5fr_1fr_1fr]">
         <div>
           <Brand />
@@ -202,7 +230,7 @@ export function SiteLayout({ children }: { children: React.ReactNode }) {
   }, [hash, pathname]);
   useEffect(() => {
     if (!open) return;
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false); };
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') { sfx.close(); setOpen(false); } };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [open]);
@@ -255,15 +283,106 @@ const FAQ: [string, string][] = [
 ];
 
 function IntroVideo() {
-  // Source: video/ (Remotion). Plays muted on a loop; with reduced motion it waits for a click.
+  // Source: video/ (Remotion). Browsers only autoplay muted video, so it starts silent on a loop
+  // (or paused, with reduced motion). Fullscreen restarts it from the beginning with sound.
   const reduce = typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+  const box = useRef<HTMLDivElement>(null);
+  const video = useRef<HTMLVideoElement>(null);
+  const [muted, setMuted] = useState(true);
+  const [paused, setPaused] = useState(Boolean(reduce));
+  const [full, setFull] = useState(false);
+
+  useEffect(() => {
+    const onChange = () => {
+      const isFull = document.fullscreenElement === box.current;
+      setFull(isFull);
+      setOverlay(false); // real fullscreen answered after all (or ended)
+      if (!isFull && video.current) { video.current.muted = true; setMuted(true); }
+    };
+    document.addEventListener('fullscreenchange', onChange);
+    return () => document.removeEventListener('fullscreenchange', onChange);
+  }, []);
+
+  const withSound = (restart: boolean) => {
+    const v = video.current;
+    if (!v) return;
+    if (restart) v.currentTime = 0;
+    v.muted = false;
+    setMuted(false);
+    void v.play();
+  };
+  const toggleSound = () => {
+    const v = video.current;
+    if (!v) return;
+    if (v.muted) withSound(false);
+    else { v.muted = true; setMuted(true); }
+  };
+  // Fallback when the browser refuses real fullscreen (some embedded browsers): fill the window.
+  const [overlay, setOverlay] = useState(false);
+  const exitOverlay = () => { setOverlay(false); setFull(false); if (video.current) video.current.muted = true; setMuted(true); };
+  useEffect(() => {
+    if (!overlay) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') exitOverlay(); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [overlay]);
+  const toggleFull = async () => {
+    const v = video.current as (HTMLVideoElement & { webkitEnterFullscreen?: () => void }) | null;
+    if (!v) return;
+    if (overlay) { exitOverlay(); return; }
+    if (document.fullscreenElement) { await document.exitFullscreen().catch(() => {}); return; }
+    withSound(true);
+    if (box.current?.requestFullscreen) {
+      try {
+        // Some embedded browsers never answer the request, so don't wait on it for long.
+        await Promise.race([box.current.requestFullscreen(), new Promise((r) => setTimeout(r, 700))]);
+        await new Promise((r) => setTimeout(r, 150));
+        if (document.fullscreenElement) return;
+      } catch { /* refused: use the overlay */ }
+    } else if (v.webkitEnterFullscreen) {
+      v.webkitEnterFullscreen(); // iPhone: only the video element itself can go fullscreen
+      return;
+    }
+    withSound(false); // a fullscreen that was dropped muted it again
+    setOverlay(true);
+    setFull(true);
+  };
+  const togglePlay = () => {
+    const v = video.current;
+    if (!v) return;
+    if (v.paused) void v.play(); else v.pause();
+  };
+
+  const ctrl = 'grid size-10 place-items-center rounded-full bg-black/55 text-white backdrop-blur transition hover:scale-105 hover:bg-black/75';
   return (
     <div className="relative mx-auto w-full max-w-[640px]">
       <div className="absolute -inset-6 -z-10 rounded-[2rem] bg-[radial-gradient(60%_60%_at_50%_40%,var(--accent-soft),transparent)]" />
-      <div className="overflow-hidden rounded-2xl border border-border-strong bg-[#0a0c10] shadow-2xl shadow-black/30">
-        <video className="block aspect-[16/10] w-full" src={`${BASE}intro.mp4`} poster={`${BASE}intro-poster.jpg`}
-          autoPlay={!reduce} controls={reduce} muted loop playsInline preload="metadata"
+      <div ref={box} className={cn('group relative overflow-hidden bg-[#0a0c10]', full ? cn('grid h-full w-full place-items-center', overlay && 'fixed inset-0 z-[70] bg-black') : 'rounded-2xl border border-border-strong shadow-2xl shadow-black/30')}>
+        <video ref={video} className={cn('block w-full cursor-pointer', full ? 'h-full object-contain' : 'aspect-[16/10]')}
+          src={`${BASE}intro.mp4`} poster={`${BASE}intro-poster.jpg`} autoPlay={!reduce} muted loop playsInline preload="metadata"
+          onClick={full ? togglePlay : () => void toggleFull()} onPlay={() => setPaused(false)} onPause={() => setPaused(true)}
           aria-label="Demo: a task sent from a phone runs on the PC in Claude Code, waits for approval, then finishes" />
+        {paused && (
+          <button type="button" onClick={() => (full ? togglePlay() : withSound(true))} aria-label="Play the demo with sound"
+            className="absolute left-1/2 top-1/2 grid size-16 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full bg-accent text-accent-fg shadow-xl transition hover:scale-105">
+            <Play className="ml-1 size-7 fill-current" />
+          </button>
+        )}
+        <div className={cn('absolute bottom-3 right-3 flex gap-2 transition-opacity', full ? 'bottom-6 right-6' : 'sm:opacity-80 sm:group-hover:opacity-100')}>
+          {muted && !full && (
+            <button type="button" onClick={toggleSound} className="flex h-10 items-center gap-2 rounded-full bg-black/55 pl-3 pr-4 text-[13px] font-medium text-white backdrop-blur transition hover:bg-black/75">
+              <VolumeX className="size-4" />Tap for sound
+            </button>
+          )}
+          {(!muted || full) && (
+            <button type="button" onClick={toggleSound} className={ctrl} aria-label={muted ? 'Turn sound on' : 'Mute'} title={muted ? 'Sound on' : 'Mute'}>
+              {muted ? <VolumeX className="size-[18px]" /> : <Volume2 className="size-[18px]" />}
+            </button>
+          )}
+          <button type="button" onClick={() => void toggleFull()} className={ctrl} aria-label={full ? 'Exit full screen' : 'Watch full screen with sound'} title={full ? 'Exit full screen' : 'Full screen'}>
+            {full ? <Minimize className="size-[18px]" /> : <Maximize className="size-[18px]" />}
+          </button>
+        </div>
       </div>
     </div>
   );
