@@ -47,7 +47,6 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
-      - uses: android-actions/setup-android@v3
       - name: Build APK
         working-directory: android-app
         env:
@@ -56,6 +55,7 @@ jobs:
           AERO_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           AERO_VERSION_CODE: ${{ github.run_number }}
         run: |
+          echo "Android SDK: $ANDROID_HOME"
           npm ci
           npx cap sync android
           if [ -n "$KEYSTORE_B64" ]; then
