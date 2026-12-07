@@ -9,6 +9,7 @@ import { AppShell, useTheme } from '@/components/layout/AppShell';
 import { Spinner } from '@/components/ui';
 import AuthPage from '@/pages/Auth';
 import { Home, Pricing, SignedInContext } from '@/pages/Site';
+import { inApp } from '@/lib/desktop';
 
 const Dashboard = lazy(() => import('@/pages/Dashboard'));
 const CommandCenter = lazy(() => import('@/pages/CommandCenter'));
@@ -42,8 +43,8 @@ function App() {
     return (
       <SignedInContext.Provider value={false}>
         <Routes>
-          <Route index element={<Home />} />
-          <Route path="pricing" element={<Pricing />} />
+          {!inApp && <Route index element={<Home />} />}
+          {!inApp && <Route path="pricing" element={<Pricing />} />}
           <Route path="login" element={<AuthPage />} />
           <Route path="*" element={<Navigate to="/login" replace />} />
         </Routes>
@@ -54,8 +55,8 @@ function App() {
     <SignedInContext.Provider value>
       <Suspense fallback={<div className="grid h-full place-items-center"><Spinner /></div>}>
         <Routes>
-          <Route path="home" element={<Home />} />
-          <Route path="pricing" element={<Pricing />} />
+          <Route path="home" element={inApp ? <Navigate to="/" replace /> : <Home />} />
+          <Route path="pricing" element={inApp ? <Navigate to="/" replace /> : <Pricing />} />
           <Route element={<AppShell />}>
             <Route index element={<Dashboard />} />
             <Route path="command" element={<CommandCenter />} />

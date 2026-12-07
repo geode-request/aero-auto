@@ -7,6 +7,7 @@ import {
   Menu, Sun, Moon, LogOut, Globe, Volume2, VolumeX, Play, ShieldAlert, Check, X, ChevronsLeft, ChevronDown, ListChecks, CircleCheck, UserRound, Crown,
 } from 'lucide-react';
 import { useIsAdmin } from '@/lib/admin';
+import { inApp } from '@/lib/desktop';
 import { toast } from 'sonner';
 import { supabase } from '@/lib/supabase';
 import { clickSounds, menuSounds, setSoundsOn, sfx, useSoundsOn } from '@/lib/sfx';
@@ -299,7 +300,7 @@ function AccountMenu({ theme, setTheme }: { theme: 'dark' | 'light'; setTheme: (
           <Dropdown.Item className={item} data-sfx="none" onSelect={(e) => { e.preventDefault(); setSoundsOn(!soundsOn); if (!soundsOn) sfx.toggle(); }}>{soundsOn ? <Volume2 className="size-4" /> : <VolumeX className="size-4" />}{soundsOn ? 'Sounds on' : 'Sounds off'}<span className="ml-auto text-[11px] text-subtle">{soundsOn ? 'click to mute' : 'click to turn on'}</span></Dropdown.Item>
           <Dropdown.Item className={item} onSelect={() => nav('/setup')}><ListChecks className="size-4" />Setup guide</Dropdown.Item>
           <Dropdown.Item className={item} onSelect={() => nav('/settings')}><Settings className="size-4" />Settings</Dropdown.Item>
-          <Dropdown.Item className={item} onSelect={() => nav('/home')}><Globe className="size-4" />Website &amp; pricing</Dropdown.Item>
+          {!inApp && <Dropdown.Item className={item} onSelect={() => nav('/home')}><Globe className="size-4" />Website &amp; pricing</Dropdown.Item>}
           <Dropdown.Separator className="my-1 h-px bg-border" />
           <Dropdown.Item className={item} onSelect={() => void supabase.auth.signOut()}><LogOut className="size-4" />Sign out</Dropdown.Item>
         </Dropdown.Content>

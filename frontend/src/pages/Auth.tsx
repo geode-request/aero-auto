@@ -3,6 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { ArrowLeft, Check, ShieldCheck, Smartphone, TerminalSquare } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { autoPairDesktop } from '@/lib/runtime';
+import { inApp } from '@/lib/desktop';
 import { Button, Input, Field, ErrorNote, Note } from '@/components/ui';
 
 type Mode = 'signin' | 'signup' | 'reset' | 'update';
@@ -68,11 +69,16 @@ export default function AuthPage() {
   };
 
   return (
-    <div className="grid h-full overflow-y-auto bg-bg lg:grid-cols-[1fr_1.1fr]">
+    <div className="relative h-full overflow-y-auto bg-bg">
+      {/* demo video behind everything, muted and dimmed */}
+      <video className="pointer-events-none fixed inset-0 size-full object-cover opacity-70" autoPlay muted loop playsInline aria-hidden
+        poster={`${import.meta.env.BASE_URL}intro-poster.jpg`} src={`${import.meta.env.BASE_URL}intro.mp4`} />
+      <div className="pointer-events-none fixed inset-0 bg-gradient-to-br from-bg/60 via-bg/30 to-bg/70" />
+      <div className="relative grid min-h-full lg:grid-cols-[1fr_1.1fr]">
       {/* brand panel (large screens) */}
-      <aside className="relative hidden overflow-hidden border-r border-border bg-elev lg:flex lg:flex-col lg:justify-between lg:p-10">
+      <aside className="relative hidden overflow-hidden border-r border-border/60 bg-elev/40 backdrop-blur-sm lg:flex lg:flex-col lg:justify-between lg:p-10">
         <div className="absolute inset-0 bg-[radial-gradient(60%_50%_at_30%_20%,var(--accent-soft),transparent)]" />
-        <Link to="/" className="relative flex items-center gap-2.5">
+        <Link to={inApp ? '/login' : '/'} className="relative flex items-center gap-2.5">
           <img src={`${import.meta.env.BASE_URL}logo.png`} alt="" className="size-9" />
           <span className="text-[13px] font-semibold tracking-[0.16em]">AERO <span className="text-muted">AUTO</span></span>
         </Link>
@@ -94,9 +100,9 @@ export default function AuthPage() {
 
       {/* form */}
       <main className="flex min-h-full flex-col p-5 sm:p-8">
-        <Link to="/" className="flex w-fit items-center gap-1.5 text-[13px] text-muted hover:text-fg"><ArrowLeft className="size-4" />Home</Link>
-        <div className="m-auto w-full max-w-[380px] animate-in py-10">
-          <Link to="/" className="mb-8 flex items-center justify-center gap-2.5 lg:hidden">
+        {!inApp && <Link to="/" className="flex w-fit items-center gap-1.5 text-[13px] text-muted hover:text-fg"><ArrowLeft className="size-4" />Home</Link>}
+        <div className="m-auto w-full max-w-[400px] animate-in rounded-2xl border border-border/60 bg-elev/70 p-6 shadow-2xl backdrop-blur-md sm:p-8">
+          <Link to={inApp ? '/login' : '/'} className="mb-8 flex items-center justify-center gap-2.5 lg:hidden">
             <img src={`${import.meta.env.BASE_URL}logo.png`} alt="" className="size-11" />
             <span className="text-base font-semibold tracking-[0.16em]">AERO <span className="text-muted">AUTO</span></span>
           </Link>
@@ -126,9 +132,10 @@ export default function AuthPage() {
           {(mode === 'reset' || mode === 'update') && (
             <button className="mt-4 text-xs text-muted hover:text-fg" onClick={() => switchMode('signin')}>Back to sign in</button>
           )}
-          {mode === 'signup' && <p className="mt-5 text-center text-[12px] text-subtle">Free plan. No card needed. <Link to="/pricing" className="underline underline-offset-2 hover:text-fg">See pricing</Link></p>}
+          {mode === 'signup' && <p className="mt-5 text-center text-[12px] text-subtle">Free plan. No card needed.{!inApp && <> <Link to="/pricing" className="underline underline-offset-2 hover:text-fg">See pricing</Link></>}</p>}
         </div>
       </main>
+      </div>
     </div>
   );
 }
