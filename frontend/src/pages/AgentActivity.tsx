@@ -1,12 +1,12 @@
 import { useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { ListTodo, Search, Pause, Play, X, ArrowUpDown } from 'lucide-react';
+import { Activity, ListTodo, Search, Pause, Play, X, ArrowUpDown } from 'lucide-react';
 import { toast } from 'sonner';
 import { TASK_STATUSES } from '@aero/shared';
 import { rt } from '@/lib/runtime';
 import { useTable } from '@/lib/hooks';
 import { duration, errMsg, fmtDate, timeAgo } from '@/lib/utils';
-import { Button, Card, Input, Select, StatusBadge, Empty, PageHeader, Table, Th, Td, Dialog, Code, Badge } from '@/components/ui';
+import { Button, Card, Input, Select, StatusBadge, Empty, PageHeader, Table, Th, Td, Dialog, Code, Badge, statusLabel } from '@/components/ui';
 import { Markdown } from '@/components/Markdown';
 
 interface Task {
@@ -44,11 +44,11 @@ export default function AgentActivity() {
 
   return (
     <div className="mx-auto max-w-7xl p-5 md:p-7">
-      <PageHeader title="Agent Activity" description="Task manager for every agent run, delegation, chat and workflow step — live." />
+      <PageHeader icon={Activity} title="Agent Activity" description="Everything your agents are doing or have done, updated live. Pause, resume or cancel any task." />
       <div className="mb-3 flex flex-wrap gap-1.5">
         {TASK_STATUSES.map((s) => (
           <button key={s} onClick={() => setStatus(status === s ? '' : s)} className={`rounded-md border px-2 py-1 text-xs ${status === s ? 'border-accent text-accent' : 'border-border text-muted hover:border-border-strong'}`}>
-            {s.replace('_', ' ')} <span className="ml-1 tabular-nums text-subtle">{counts[s]}</span>
+            {statusLabel(s)} <span className="ml-1 tabular-nums text-subtle">{counts[s]}</span>
           </button>
         ))}
       </div>
@@ -56,9 +56,9 @@ export default function AgentActivity() {
         <div className="flex flex-wrap items-center gap-2 border-b border-border p-3">
           <div className="relative min-w-52 flex-1"><Search className="absolute left-2.5 top-2 size-4 text-subtle" /><Input className="pl-8" placeholder="Search by name, description or ID…" value={q} onChange={(e) => setQ(e.target.value)} /></div>
           <Select className="w-40" value={agent} onChange={(e) => setAgent(e.target.value)}><option value="">All agents</option>{agents.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</Select>
-          <Select className="w-36" value={kind} onChange={(e) => setKind(e.target.value)}><option value="">All kinds</option>{['agent', 'delegation', 'chat', 'workflow'].map((k) => <option key={k}>{k}</option>)}</Select>
+          <Select className="w-36" value={kind} onChange={(e) => setKind(e.target.value)}><option value="">All types</option><option value="agent">Agent runs</option><option value="delegation">Handed to another agent</option><option value="chat">Chats</option><option value="workflow">Workflow steps</option></Select>
         </div>
-        {!loading && view.length === 0 ? <Empty icon={ListTodo} title="No tasks" description="Run an agent from Agent Studio, chat in the Command Center or execute a workflow to see tasks here." /> : (
+        {!loading && view.length === 0 ? <Empty icon={ListTodo} title="Nothing here yet" description="Tasks show up here as soon as something starts working." tips={['Run an agent from Agent Studio.', 'Ask Claude something in the Command Center.', 'Start a workflow.']} /> : (
           <Table>
             <thead><tr>
               <Th><button className="flex items-center gap-1" onClick={() => sortBy('name')}>Task <ArrowUpDown className="size-3" /></button></Th>

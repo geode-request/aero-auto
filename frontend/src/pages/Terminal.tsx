@@ -48,7 +48,7 @@ export default function Terminal() {
     try {
       await rtStream<{ type: string; stream?: string; chunk?: string; code?: number; message?: string; title?: string }>('/api/terminal/exec', { id: execId, command, cwd: cur.cwd }, (e) => {
         if (e.type === 'output') push(sid, { kind: e.stream === 'stderr' ? 'stderr' : 'stdout', text: e.chunk ?? '' });
-        else if (e.type === 'approval') { patch(sid, () => ({ status: 'waiting_approval' })); push(sid, { kind: 'info', text: `⚠ ${e.title}: approve it with the Approvals button in the top bar.` }); }
+        else if (e.type === 'approval') { patch(sid, () => ({ status: 'waiting_approval' })); push(sid, { kind: 'info', text: `⚠ ${e.title}: this needs your OK. Use the Approvals button at the top of the page.` }); }
         else if (e.type === 'exit') { push(sid, { kind: e.code === 0 ? 'info' : 'error', text: `[exit ${e.code}]` }); }
         else if (e.type === 'error') push(sid, { kind: 'error', text: e.message ?? 'error' });
         else if (e.type === 'start') patch(sid, () => ({ status: 'running' }));
@@ -71,11 +71,11 @@ export default function Terminal() {
   };
 
   if (!runtime.online || runtime.authError) {
-    return <div className="mx-auto max-w-5xl p-7"><PageHeader title="Terminal" /><Card><Empty icon={SquareTerminal} title="Local runtime required" description="Commands run on your machine through the paired local runtime, only inside authorized workspace folders. It is never exposed to remote clients." /></Card></div>;
+    return <div className="mx-auto max-w-5xl p-5 md:p-7"><PageHeader icon={SquareTerminal} title="Terminal" description="Run commands on your PC from here." /><Card><Empty icon={SquareTerminal} title="Your PC isn't connected" description="The terminal runs commands on your own PC, only inside the folders you allowed. Start Aero on your PC and connect it in Settings to use it." tips={['Only works on the PC running Aero, never from other devices.', 'Risky commands wait for your OK.', 'Every command is saved in the activity log.']} /></Card></div>;
   }
   return (
     <div className="flex h-full flex-col p-5 md:p-7">
-      <PageHeader title="Terminal" description={`Controlled local execution (${runtime.details?.platform === 'win32' ? 'PowerShell' : 'sh'}). Sensitive commands require approval; every command is audited.`} />
+      <PageHeader icon={SquareTerminal} title="Terminal" description={`Run commands on your PC (${runtime.details?.platform === 'win32' ? 'PowerShell' : 'shell'}). Risky commands wait for your OK, and every command is saved in the activity log.`} />
       <Card className="flex min-h-0 flex-1 flex-col overflow-hidden">
         <div className="flex items-center gap-1 border-b border-border bg-sunken px-2 py-1.5">
           {sessions.map((s) => (
@@ -86,9 +86,9 @@ export default function Terminal() {
           ))}
           <Button size="icon-sm" variant="ghost" onClick={() => { const s = newSession(sessions.length + 1, roots[0]); setSessions([...sessions, s]); setActive(s.id); }} aria-label="New session"><Plus /></Button>
           <div className="ml-auto flex items-center gap-1.5">
-            {cur?.status === 'waiting_approval' && <Badge tone="warn"><ShieldAlert className="size-3" />waiting for approval</Badge>}
-            {cur && <Select className="h-7 w-56 text-xs" value={roots.find((r) => cur.cwd.startsWith(r)) ?? ''} onChange={(e) => patch(cur.id, () => ({ cwd: e.target.value }))}>{roots.map((r) => <option key={r} value={r}>{r}</option>)}</Select>}
-            <Button size="icon-sm" variant="ghost" onClick={() => cur && patch(cur.id, () => ({ lines: [] }))} title="Clear"><Eraser /></Button>
+            {cur?.status === 'waiting_approval' && <Badge tone="warn"><ShieldAlert className="size-3" />Needs your OK</Badge>}
+            {cur && <Select className="h-7 w-32 text-xs sm:w-56" title="Folder" value={roots.find((r) => cur.cwd.startsWith(r)) ?? ''} onChange={(e) => patch(cur.id, () => ({ cwd: e.target.value }))}>{roots.map((r) => <option key={r} value={r}>{r}</option>)}</Select>}
+            <Button size="icon-sm" variant="ghost" onClick={() => cur && patch(cur.id, () => ({ lines: [] }))} title="Clear screen" aria-label="Clear screen"><Eraser /></Button>
             {cur?.running && <Button size="sm" variant="danger" onClick={kill}><Square />Stop</Button>}
           </div>
         </div>
@@ -101,7 +101,7 @@ export default function Terminal() {
           <div className="mt-2 flex items-center gap-2">
             <span className="shrink-0 text-[#3ccf7e]">{cur?.cwd.split(/[\\/]/).pop()}</span><span className="text-[#7aa2ff]">❯</span>
             <input id="term-input" autoFocus value={input} onChange={(e) => setInput(e.target.value)} onKeyDown={onKey} disabled={!!cur?.running} spellCheck={false}
-              className="flex-1 bg-transparent text-[#e7eaf0] outline-none disabled:opacity-50" placeholder={cur?.running ? 'running… (Ctrl+C to stop)' : ''} />
+              className="flex-1 bg-transparent text-[#e7eaf0] outline-none disabled:opacity-50" placeholder={cur?.running ? 'Running… (Ctrl+C to stop)' : 'Type a command and press Enter'} />
           </div>
         </div>
       </Card>

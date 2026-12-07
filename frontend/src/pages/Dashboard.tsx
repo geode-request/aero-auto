@@ -1,6 +1,6 @@
 import { Link, useNavigate } from 'react-router-dom';
 import { useState } from 'react';
-import { Bot, Plug, Wrench, Workflow, CalendarClock, CheckCircle2, XCircle, Activity, MessageSquarePlus, Plus, FolderPlus, Cpu, Database, ArrowUp, MessageSquare, TerminalSquare } from 'lucide-react';
+import { LayoutDashboard, MessagesSquare, Bot, Plug, Workflow, CalendarClock, CheckCircle2, XCircle, Activity, MessageSquarePlus, Plus, FolderPlus, Cpu, Database, ArrowUp, MessageSquare, TerminalSquare } from 'lucide-react';
 import { useCount, useRuntime, useSession, useTable } from '@/lib/hooks';
 import { Card, CardHeader, Stat, Button, Badge, Empty, PageHeader } from '@/components/ui';
 import { timeAgo, cn } from '@/lib/utils';
@@ -66,33 +66,31 @@ export default function Dashboard() {
         </form>
       </div>
 
-      <PageHeader title="Overview" description="Your agents, automations and integrations at a glance." actions={<>
-        <Button variant="secondary" onClick={() => nav('/projects?new=1')}><FolderPlus />Project</Button>
-        <Button variant="secondary" onClick={() => nav('/command')}><MessageSquarePlus />Conversations</Button>
+      <PageHeader icon={LayoutDashboard} title="Overview" description="How your agents and automations are doing. Click a box to see more." actions={<>
+        <Button variant="secondary" onClick={() => nav('/projects?new=1')}><FolderPlus />New project</Button>
+        <Button variant="secondary" onClick={() => nav('/command')}><MessagesSquare />Conversations</Button>
       </>} />
 
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <Stat label="Active agents" value={activeAgents} icon={Bot} hint={totalAgents != null ? `${totalAgents} total agents` : undefined} />
-        <Stat label="Connected MCP servers" value={connected} icon={Plug} hint={tools != null ? `${tools} tools available` : undefined} />
-        <Stat label="Active workflows" value={workflows} icon={Workflow} hint={activeRuns != null ? `${activeRuns} runs in progress` : undefined} />
-        <Stat label="Scheduled tasks" value={schedules} icon={CalendarClock} hint="enabled schedules" />
-        <Stat label="Completed executions" value={sum(completedRuns, completedTasks)} icon={CheckCircle2} tone="success" hint="workflow runs + agent tasks" />
-        <Stat label="Failed executions" value={sum(failedRuns, failedTasks)} icon={XCircle} tone={sum(failedRuns, failedTasks) ? 'danger' : undefined} hint="workflow runs + agent tasks" />
-        <Stat label="Available tools" value={tools} icon={Wrench} hint="enabled MCP tools" />
-        <Stat label="Total agents" value={totalAgents} icon={Bot} hint="in Agent Studio" />
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-3">
+        <StatLink to="/activity/agents"><Stat label="Agents working now" value={activeAgents} icon={Bot} hint={totalAgents != null ? `out of ${totalAgents} agent${totalAgents === 1 ? '' : 's'}` : undefined} /></StatLink>
+        <StatLink to="/mcp"><Stat label="Connected servers" value={connected} icon={Plug} hint={tools != null ? `${tools} tool${tools === 1 ? '' : 's'} ready to use` : undefined} /></StatLink>
+        <StatLink to="/workflows"><Stat label="Workflows switched on" value={workflows} icon={Workflow} hint={activeRuns != null ? `${activeRuns} running right now` : undefined} /></StatLink>
+        <StatLink to="/schedules"><Stat label="Schedules on" value={schedules} icon={CalendarClock} hint="run automatically" /></StatLink>
+        <StatLink to="/executions"><Stat label="Finished" value={sum(completedRuns, completedTasks)} icon={CheckCircle2} tone="success" hint="workflow runs and agent tasks" /></StatLink>
+        <StatLink to="/executions"><Stat label="Failed" value={sum(failedRuns, failedTasks)} icon={XCircle} tone={sum(failedRuns, failedTasks) ? 'danger' : undefined} hint="workflow runs and agent tasks" /></StatLink>
       </div>
 
       <div className="mt-4 grid gap-4 lg:grid-cols-3">
         <Card className="lg:col-span-2">
-          <CardHeader title="Recent activity" icon={Activity} actions={<Link to="/activity" className="text-xs text-accent">View all</Link>} />
+          <CardHeader title="Recent activity" icon={Activity} actions={<Link to="/activity" className="text-xs font-medium text-accent hover:underline">See all</Link>} />
           {!loading && logs.length === 0 ? (
-            <Empty icon={Activity} title="No activity yet" description="Agent runs, workflow executions, MCP calls and approvals will appear here in real time." />
+            <Empty icon={Activity} title="No activity yet" description="When agents, workflows or tools do something, it shows up here right away." action={<Button size="sm" onClick={() => nav('/command')}><MessageSquarePlus />Ask Claude something</Button>} />
           ) : (
             <ul className="divide-y divide-border">
               {logs.map((l) => (
                 <li key={l.id} className="flex items-center gap-3 px-4 py-2.5 animate-in">
                   <span className={cn('size-1.5 shrink-0 rounded-full', l.level === 'error' ? 'bg-danger' : l.level === 'warn' ? 'bg-warn' : 'bg-accent')} />
-                  <Badge className="w-20 justify-center">{l.category}</Badge>
+                  <Badge className="w-20 shrink-0 justify-center capitalize max-sm:hidden">{l.category}</Badge>
                   <span className="min-w-0 flex-1 truncate text-[13px]">{l.message}</span>
                   <span className="shrink-0 text-xs text-subtle">{timeAgo(l.created_at)}</span>
                 </li>
@@ -106,21 +104,21 @@ export default function Dashboard() {
             <CardHeader title="System status" icon={Cpu} />
             <div className="space-y-2.5 p-4 text-[13px]">
               <Row label="Your PC" ok={pcOnline} text={pcText} />
-              <Row label="Supabase" ok={totalAgents != null} text={totalAgents != null ? 'Connected' : 'Checking…'} />
+              <Row label="Your account" ok={totalAgents != null} text={totalAgents != null ? 'Connected' : 'Checking…'} />
               {rt.details && <Row label="Claude Code" ok={Boolean(rt.details.claude_code)} text={rt.details.claude_code ?? 'Not detected'} />}
               {rt.details && <Row label="Claude API key" ok={rt.details.anthropic_configured} text={rt.details.anthropic_configured ? 'Configured' : 'Not set (optional)'} />}
               {rt.mode === 'none' && <Button variant="secondary" size="sm" className="mt-1 w-full" onClick={() => nav('/setup')}>Connect your PC</Button>}
             </div>
           </Card>
           <Card>
-            <CardHeader title="Quick actions" />
+            <CardHeader title="Quick actions" icon={Plus} />
             <div className="grid grid-cols-2 gap-2 p-3">
               <Quick icon={MessageSquarePlus} label="Start conversation" to="/command" />
               <Quick icon={Bot} label="Create agent" to="/agents?new=1" />
               <Quick icon={Workflow} label="Create workflow" to="/workflows?new=1" />
               <Quick icon={Plug} label="Connect MCP server" to="/mcp?new=1" />
               <Quick icon={Plus} label="Create project" to="/projects?new=1" />
-              <Quick icon={Database} label="Execution history" to="/executions" />
+              <Quick icon={Database} label="Past runs" to="/executions" />
             </div>
           </Card>
         </div>
@@ -140,8 +138,12 @@ function Row({ label, ok, text }: { label: string; ok: boolean; text: string }) 
 
 function Quick({ icon: Icon, label, to }: { icon: typeof Bot; label: string; to: string }) {
   return (
-    <Link to={to} className="flex items-center gap-2 rounded-md border border-border px-2.5 py-2 text-xs text-muted transition-colors hover:border-border-strong hover:bg-sunken hover:text-fg">
-      <Icon className="size-3.5 text-subtle" />{label}
+    <Link to={to} className="group flex items-center gap-2 rounded-lg border border-border px-2.5 py-2 text-xs text-muted transition-colors hover:border-accent hover:bg-accent-soft hover:text-fg">
+      <Icon className="size-3.5 shrink-0 text-subtle group-hover:text-accent" />{label}
     </Link>
   );
+}
+
+function StatLink({ to, children }: { to: string; children: React.ReactNode }) {
+  return <Link to={to} className="block rounded-xl transition-transform hover:-translate-y-0.5 focus-visible:-translate-y-0.5">{children}</Link>;
 }

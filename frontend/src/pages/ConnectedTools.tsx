@@ -23,7 +23,7 @@ export function ToolTester({ tool, serverId, onClose }: { tool: Tool | null; ser
     catch (e) { setErr(errMsg(e)); } finally { setBusy(false); }
   };
   return (
-    <Dialog open={!!tool} onOpenChange={(o) => { if (!o) { onClose(); setResult(null); setErr(null); setArgs('{}'); } }} title={`Test ${tool?.name ?? ''}`} description="Runs the tool directly on the connected server. Manual tests are recorded in the audit log." wide
+    <Dialog open={!!tool} onOpenChange={(o) => { if (!o) { onClose(); setResult(null); setErr(null); setArgs('{}'); } }} title={`Test ${tool?.name ?? ''}`} description="Runs the tool right now on its server. Tests are saved in the activity logog." wide
       footer={<Button loading={busy} onClick={run}><FlaskConical />Run tool</Button>}>
       {tool && (
         <div className="grid gap-4 md:grid-cols-2">
@@ -56,13 +56,13 @@ export default function ConnectedTools() {
 
   return (
     <div className="mx-auto max-w-7xl p-5 md:p-7">
-      <PageHeader title="Connected Tools" description="Every tool discovered from your MCP servers. Enable, gate behind approval, inspect schemas and test." />
+      <PageHeader icon={Wrench} title="Connected Tools" description="Every action your MCP servers offer. Switch tools on or off, choose which ones must ask you first, and try them out." />
       <Card>
         <div className="flex flex-wrap gap-2 border-b border-border p-3">
           <div className="relative min-w-52 flex-1"><Search className="absolute left-2.5 top-2 size-4 text-subtle" /><Input className="pl-8" placeholder="Search tools…" value={q} onChange={(e) => setQ(e.target.value)} /></div>
           <Select className="w-48" value={server} onChange={(e) => setServer(e.target.value)}><option value="">All servers</option>{servers.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</Select>
         </div>
-        {!loading && view.length === 0 ? <Empty icon={Wrench} title="No tools discovered" description="Connect an MCP server in MCP Hub; its tools are discovered automatically." /> : (
+        {!loading && view.length === 0 ? <Empty icon={Wrench} title="No tools yet" description="Connect a server in MCP Hub and its tools appear here automatically." /> : (
           <Table>
             <thead><tr><Th>Tool</Th><Th>Server</Th><Th>Enabled</Th><Th>Requires approval</Th><Th className="text-right">Inspect</Th></tr></thead>
             <tbody>{view.map((t) => (

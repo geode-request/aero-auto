@@ -28,13 +28,13 @@ export default function Executions() {
 
   return (
     <div className="mx-auto max-w-7xl p-5 md:p-7">
-      <PageHeader title="Execution History" description="Every workflow run with its step-by-step state, outputs and logs." />
+      <PageHeader icon={History} title="Execution History" description="Every time a workflow ran: what each step did, what it produced, and where it stopped if something failed." />
       <Card>
         <div className="flex flex-wrap gap-2 border-b border-border p-3">
           <Select className="w-48" value={wf} onChange={(e) => setWf(e.target.value)}><option value="">All workflows</option>{workflows.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}</Select>
           <Select className="w-44" value={status} onChange={(e) => setStatus(e.target.value)}><option value="">All statuses</option>{RUN_STATUSES.map((s) => <option key={s}>{s}</option>)}</Select>
         </div>
-        {!loading && rows.length === 0 ? <Empty icon={History} title="No executions" description="Runs appear here when a workflow is started manually, by schedule, webhook or file trigger." /> : (
+        {!loading && rows.length === 0 ? <Empty icon={History} title="No runs yet" description="When a workflow runs, by hand, on a schedule, from a webhook or a file change, it shows up here." /> : (
           <Table>
             <thead><tr><Th>Workflow</Th><Th>Trigger</Th><Th>Status</Th><Th>Started</Th><Th>Duration</Th><Th className="text-right">Actions</Th></tr></thead>
             <tbody>{rows.map((r) => (

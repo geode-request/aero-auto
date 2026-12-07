@@ -58,15 +58,15 @@ export default function Projects() {
 
   return (
     <div className="mx-auto max-w-7xl p-5 md:p-7">
-      <PageHeader title="Projects" description="Group instructions, files, conversations, workflows and agents around a goal." actions={<Button onClick={() => setEdit({ name: '', description: '', instructions: '' })}><Plus />New project</Button>} />
+      <PageHeader icon={FolderKanban} title="Projects" description="Keep everything for one goal together: instructions Claude follows, files, chats, workflows and agents." actions={<Button onClick={() => setEdit({ name: '', description: '', instructions: '' })}><Plus />New project</Button>} />
       {!loading && projects.length === 0 ? (
-        <Card><Empty icon={FolderKanban} title="No projects yet" description="Projects carry instructions that agents and conversations follow, plus files stored in Supabase Storage." action={<Button onClick={() => setEdit({ name: '' })}><Plus />New project</Button>} /></Card>
+        <Card><Empty icon={FolderKanban} title="No projects yet" description="A project is a folder for one goal, like “Launch the website”." tips={['Write instructions once; every chat and agent in the project follows them.', 'Upload files Claude can refer to.', 'Link chats, workflows and agents so they are easy to find.']} action={<Button onClick={() => setEdit({ name: '', description: '', instructions: '' })}><Plus />New project</Button>} /></Card>
       ) : (
         <div className="grid gap-4 lg:grid-cols-[260px_1fr]">
           <Card className="h-fit p-1.5">
             {projects.map((p) => (
-              <button key={p.id} onClick={() => setSel(p.id)} className={`w-full rounded-md px-2.5 py-2 text-left hover:bg-sunken ${current?.id === p.id ? 'bg-sunken' : ''}`}>
-                <div className="truncate text-[13px] font-medium">{p.name}</div><div className="text-[11px] text-subtle">updated {timeAgo(p.updated_at)}</div>
+              <button key={p.id} onClick={() => setSel(p.id)} className={`w-full rounded-lg px-2.5 py-2 text-left transition-colors hover:bg-sunken ${current?.id === p.id ? 'bg-accent-soft' : ''}`}>
+                <div className="truncate text-[13px] font-medium">{p.name}</div><div className="text-[11px] text-subtle">Updated {timeAgo(p.updated_at)}</div>
               </button>
             ))}
           </Card>
@@ -77,8 +77,8 @@ export default function Projects() {
         {edit && <div className="space-y-3">
           <Field label="Name"><Input value={edit.name} onChange={(e) => setEdit({ ...edit, name: e.target.value })} autoFocus /></Field>
           <Field label="Description"><Textarea rows={2} value={edit.description} onChange={(e) => setEdit({ ...edit, description: e.target.value })} /></Field>
-          <Field label="Instructions" hint="given to agents and conversations in this project"><Textarea rows={5} value={edit.instructions} onChange={(e) => setEdit({ ...edit, instructions: e.target.value })} /></Field>
-          <Field label="Local folder" hint="optional; must be inside a runtime workspace root"><Input className="font-mono" value={edit.local_path ?? ''} onChange={(e) => setEdit({ ...edit, local_path: e.target.value })} /></Field>
+          <Field label="Instructions" hint="Claude follows these in every chat and agent in this project"><Textarea rows={5} value={edit.instructions} onChange={(e) => setEdit({ ...edit, instructions: e.target.value })} /></Field>
+          <Field label="Folder on your PC" hint="optional; must be inside a folder Aero can use"><Input className="font-mono" value={edit.local_path ?? ''} onChange={(e) => setEdit({ ...edit, local_path: e.target.value })} /></Field>
         </div>}
       </Dialog>
     </div>
@@ -101,31 +101,31 @@ function ProjectDetail({ p, onEdit, onDelete }: { p: Project; onEdit: () => void
   return (
     <Card>
       <CardHeader title={p.name} description={p.description || 'No description'} actions={<>
-        <Button size="sm" variant="secondary" onClick={onEdit}><Pencil />Rename / edit</Button>
-        <Button size="icon-sm" variant="ghost" onClick={onDelete} aria-label="Delete"><Trash2 /></Button>
+        <Button size="sm" variant="secondary" onClick={onEdit}><Pencil />Edit</Button>
+        <Button size="icon-sm" variant="ghost" onClick={onDelete} aria-label="Delete project" title="Delete project"><Trash2 /></Button>
       </>} />
       <Tabs defaultValue="overview" className="p-4">
-        <TabsList><TabsTrigger value="overview">Instructions</TabsTrigger><TabsTrigger value="files">Files ({files.length})</TabsTrigger><TabsTrigger value="related">Related</TabsTrigger><TabsTrigger value="activity">Activity</TabsTrigger></TabsList>
+        <TabsList><TabsTrigger value="overview">Instructions</TabsTrigger><TabsTrigger value="files">Files ({files.length})</TabsTrigger><TabsTrigger value="related">Chats & workflows</TabsTrigger><TabsTrigger value="activity">Activity</TabsTrigger></TabsList>
         <TabsContent value="overview" className="mt-4 space-y-3">
           <Textarea rows={10} value={instr} onChange={(e) => setInstr(e.target.value)} placeholder="Instructions every agent and conversation in this project follows…" />
           <div className="flex justify-end"><Button size="sm" disabled={instr === p.instructions} onClick={async () => { await supabase.from('projects').update({ instructions: instr }).eq('id', p.id); toast.success('Instructions saved'); }}><Save />Save instructions</Button></div>
           <div>
-            <div className="mb-1.5 text-xs font-medium text-muted">Assigned agents</div>
+            <div className="mb-1.5 text-xs font-medium text-muted">Agents that work on this project <span className="font-normal text-subtle">(tap to add or remove)</span></div>
             <div className="flex flex-wrap gap-1.5">{agents.length === 0 ? <span className="text-xs text-subtle">No agents yet.</span> : agents.map((a) => (
               <button key={a.id} onClick={() => toggleAgent(a)} className={`rounded-md border px-2 py-1 text-xs ${a.project_ids.includes(p.id) ? 'border-accent bg-accent-soft text-accent' : 'border-border text-muted'}`}>{a.name}</button>
             ))}</div>
-            {assigned.length > 0 && <div className="mt-1 text-[11px] text-subtle">Assigned agents are restricted to their listed projects.</div>}
+            {assigned.length > 0 && <div className="mt-1 text-[11px] text-subtle">Agents added here can only work inside the projects they are added to.</div>}
           </div>
         </TabsContent>
         <TabsContent value="files" className="mt-4">
           <input ref={input} type="file" multiple hidden onChange={async (e) => { if (e.target.files?.length) await uploadFiles(e.target.files, p.id); e.target.value = ''; }} />
           <Button size="sm" onClick={() => input.current?.click()}><Upload />Upload files</Button>
           <div className="mt-3 divide-y divide-border rounded-md border border-border">
-            {files.length === 0 && <div className="p-4 text-center text-xs text-muted">No files. Uploads go to the private project-files bucket.</div>}
+            {files.length === 0 && <div className="p-4 text-center text-xs text-muted">No files yet. Uploads are private to your account.</div>}
             {files.map((f) => (
               <div key={f.id} className="flex items-center gap-3 px-3 py-2 text-[13px]">
                 <FileText className="size-4 text-subtle" /><span className="min-w-0 flex-1 truncate">{f.name}</span>
-                <Badge>{f.folder}</Badge><span className="text-xs text-subtle">{fmtBytes(f.size_bytes)}</span>
+                <Badge className="max-sm:hidden">{f.folder}</Badge><span className="shrink-0 text-xs text-subtle">{fmtBytes(f.size_bytes)}</span>
                 <Button size="icon-sm" variant="ghost" onClick={() => downloadFile(f)} aria-label="Download"><Download /></Button>
                 <Button size="icon-sm" variant="ghost" onClick={() => deleteFile(f)} aria-label="Delete"><Trash2 /></Button>
               </div>
@@ -134,7 +134,7 @@ function ProjectDetail({ p, onEdit, onDelete }: { p: Project; onEdit: () => void
         </TabsContent>
         <TabsContent value="related" className="mt-4 grid gap-4 md:grid-cols-2">
           <div><div className="mb-1.5 text-xs font-medium text-muted">Conversations</div>
-            {convs.length === 0 ? <div className="text-xs text-subtle">None. Set the project from the Command Center toolbar.</div> : convs.map((c) => <Link key={c.id} to={`/command/${c.id}`} className="block truncate rounded px-2 py-1 text-[13px] hover:bg-sunken">{c.title}</Link>)}</div>
+            {convs.length === 0 ? <div className="text-xs text-subtle">None yet. Pick this project in the Command Center toolbar when you chat.</div> : convs.map((c) => <Link key={c.id} to={`/command/${c.id}`} className="block truncate rounded px-2 py-1 text-[13px] hover:bg-sunken">{c.title}</Link>)}</div>
           <div><div className="mb-1.5 text-xs font-medium text-muted">Workflows</div>
             {wfs.length === 0 ? <div className="text-xs text-subtle">None.</div> : wfs.map((w) => <Link key={w.id} to={`/workflows/${w.id}`} className="block truncate rounded px-2 py-1 text-[13px] hover:bg-sunken">{w.name}</Link>)}</div>
         </TabsContent>

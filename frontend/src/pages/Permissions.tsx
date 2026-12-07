@@ -27,19 +27,19 @@ export default function Permissions() {
 
   return (
     <div className="mx-auto max-w-7xl space-y-4 p-5 md:p-7">
-      <PageHeader title="Permissions" description="Approval checkpoints, agent execution rights, MCP tool gating and workspace boundaries." />
+      <PageHeader icon={ShieldCheck} title="Permissions" description="You decide what Aero may do. Approve or reject requests, choose what each agent is allowed to do, and see which folders Aero can reach." />
       <Card>
-        <CardHeader title="Approval requests" description="Pending requests block the agent, workflow or command that raised them. Nothing destructive is auto-approved." icon={ShieldCheck} />
-        {approvals.length === 0 ? <Empty icon={ShieldCheck} title="No approval requests" description="Requests appear when an agent writes a file, runs a command, calls a gated MCP tool, or a workflow reaches a sensitive node." /> : (
+        <CardHeader title="Requests for your OK" description="The agent, workflow or command waits until you decide. Nothing risky is ever approved automatically." icon={ShieldCheck} />
+        {approvals.length === 0 ? <Empty icon={ShieldCheck} title="Nothing waiting for you" description="You'll be asked here, and in the top bar, before anything changes a file, runs a command or uses a tool that needs your OK." /> : (
           <Table>
-            <thead><tr><Th>Request</Th><Th>Kind</Th><Th>Source</Th><Th>Status</Th><Th>Requested</Th><Th className="text-right">Decision</Th></tr></thead>
+            <thead><tr><Th>Request</Th><Th>Type</Th><Th>From</Th><Th>Status</Th><Th>When</Th><Th className="text-right">Your decision</Th></tr></thead>
             <tbody>{approvals.map((a) => (
               <tr key={a.id} className="align-top hover:bg-sunken">
-                <Td><div className="font-medium">{a.title}</div><details className="mt-1"><summary className="cursor-pointer text-xs text-subtle">details</summary><Code className="mt-1 max-h-48 max-w-xl">{JSON.stringify(a.detail, null, 2)}</Code></details></Td>
-                <Td><Badge>{a.kind.replace('_', ' ')}</Badge></Td>
-                <Td className="text-xs text-muted">{a.source_type ?? '—'}</Td>
+                <Td><div className="font-medium">{a.title}</div><details className="mt-1"><summary className="cursor-pointer text-xs text-subtle">Show details</summary><Code className="mt-1 max-h-48 max-w-xl">{JSON.stringify(a.detail, null, 2)}</Code></details></Td>
+                <Td><Badge className="capitalize">{a.kind.replace(/_/g, ' ')}</Badge></Td>
+                <Td className="text-xs capitalize text-muted">{a.source_type?.replace(/_/g, ' ') ?? '—'}</Td>
                 <Td><StatusBadge status={a.status} /></Td>
-                <Td className="whitespace-nowrap text-xs text-muted">{timeAgo(a.created_at)}{a.decided_at && <div>decided {fmtDate(a.decided_at)}</div>}</Td>
+                <Td className="whitespace-nowrap text-xs text-muted">{timeAgo(a.created_at)}{a.decided_at && <div>Decided {fmtDate(a.decided_at)}</div>}</Td>
                 <Td className="whitespace-nowrap text-right">{a.status === 'pending' && <><Button size="sm" variant="secondary" onClick={() => decide(a, 'rejected')}><X />Reject</Button> <Button size="sm" onClick={() => decide(a, 'approved')}><Check />Approve</Button></>}</Td>
               </tr>
             ))}</tbody>
@@ -49,10 +49,10 @@ export default function Permissions() {
 
       <div className="grid gap-4 lg:grid-cols-2">
         <Card>
-          <CardHeader title="Agent execution rights" description="Writes and commands always ask for approval even when enabled." />
-          {agents.length === 0 ? <div className="p-4 text-xs text-muted">No agents.</div> : (
+          <CardHeader title="What each agent may do" description="Even when allowed, changing files and running commands still ask for your OK first." />
+          {agents.length === 0 ? <div className="p-4 text-xs text-muted">No agents yet. Create one in Agent Studio.</div> : (
             <Table>
-              <thead><tr><Th>Agent</Th><Th>Read</Th><Th>Auto-read</Th><Th>Write</Th><Th>Terminal</Th></tr></thead>
+              <thead><tr><Th>Agent</Th><Th title="Open and read files">Read files</Th><Th title="Read files without asking each time">Read without asking</Th><Th title="Create or change files (always asks)">Change files</Th><Th title="Run commands (always asks)">Run commands</Th></tr></thead>
               <tbody>{agents.map((a) => (
                 <tr key={a.id}><Td className="font-medium">{a.name}</Td>
                   {(['file_read', 'auto_approve_reads', 'file_write', 'terminal'] as const).map((k) => <Td key={k}><Switch checked={Boolean(a.permissions[k])} onCheckedChange={(v) => setAgentPerm(a.id, a.permissions, k, v)} /></Td>)}
@@ -62,17 +62,17 @@ export default function Permissions() {
           )}
         </Card>
         <Card>
-          <CardHeader title="MCP tools without approval" description="These enabled tools run without asking. Change gating in Connected Tools." />
+          <CardHeader title="Tools that don't ask first" description="These tools run without asking you. Change this in Connected Tools." />
           <div className="p-3">
-            {ungated.length === 0 ? <div className="text-xs text-muted">Every enabled MCP tool requires approval.</div> : (
+            {ungated.length === 0 ? <div className="text-xs text-muted">Every tool that's switched on asks you first.</div> : (
               <div className="flex flex-wrap gap-1.5">{ungated.map((t) => <Badge key={t.id} tone="warn">{servers.find((s) => s.id === t.server_id)?.name} · {t.name}</Badge>)}</div>
             )}
           </div>
-          <CardHeader title="Workspace boundaries" description="Set with AERO_WORKSPACE_ROOTS in local-runtime/.env" />
+          <CardHeader title="Folders Aero can use" description="Aero can't touch anything outside these folders. Change them in Settings." />
           <div className="space-y-1 p-3 font-mono text-xs">
-            {runtime.details?.workspace_roots.map((r) => <div key={r}>{r}</div>) ?? <div className="font-sans text-muted">Runtime offline.</div>}
+            {runtime.details?.workspace_roots.map((r) => <div key={r}>{r}</div>) ?? <div className="font-sans text-muted">Your PC isn't connected right now.</div>}
           </div>
-          <div className="p-3 pt-0"><Note>File, terminal and MCP stdio operations are confined to these folders. The runtime listens on 127.0.0.1 only and requires both the pairing token and your Supabase session.</Note></div>
+          <div className="p-3 pt-0"><Note>Files, commands and local tools stay inside these folders. Aero on your PC only accepts connections from this computer, and only when you're signed in and paired.</Note></div>
         </Card>
       </div>
     </div>

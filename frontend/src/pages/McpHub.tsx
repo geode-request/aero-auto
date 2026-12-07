@@ -52,12 +52,12 @@ export default function McpHub() {
 
   return (
     <div className="mx-auto max-w-7xl p-5 md:p-7">
-      <PageHeader title="MCP Hub" description="Register, connect and inspect Model Context Protocol servers (stdio and Streamable HTTP)." actions={<>
+      <PageHeader icon={Plug} title="MCP Hub" description="MCP servers are add-ons that give Claude new abilities, like reading your calendar or searching a database. Add one here and connect it." actions={<>
         <Button variant="secondary" onClick={addBundled}><Package />Add bundled server</Button>
         <Button onClick={() => open(blank())}><Plus />Register server</Button>
       </>} />
       {!loading && servers.length === 0 ? (
-        <Card><Empty icon={Plug} title="No MCP servers registered" description="Register a local (stdio) or remote (HTTP) server. Start with the bundled aero-tools server to try things out." action={<Button onClick={addBundled}><Package />Add bundled server</Button>} /></Card>
+        <Card><Empty icon={Plug} title="No servers added yet" description="Add a server that runs on your PC or one hosted online. Not sure where to start? Add the built-in Aero tools server to try it out." action={<Button onClick={addBundled}><Package />Add bundled server</Button>} /></Card>
       ) : (
         <div className="grid gap-3 lg:grid-cols-2">
           {servers.map((s) => {

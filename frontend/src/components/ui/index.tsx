@@ -4,7 +4,7 @@ import * as DialogPrimitive from '@radix-ui/react-dialog';
 import * as SwitchPrimitive from '@radix-ui/react-switch';
 import * as TabsPrimitive from '@radix-ui/react-tabs';
 import { cva, type VariantProps } from 'class-variance-authority';
-import { Loader2, X, type LucideIcon } from 'lucide-react';
+import { Info, Loader2, X, type LucideIcon } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
 // ---- Button -------------------------------------------------------------------
@@ -61,13 +61,13 @@ export function Field({ label, hint, children, className }: { label: string; hin
 
 // ---- Card / Badge ---------------------------------------------------------------
 export function Card({ className, ...p }: React.HTMLAttributes<HTMLDivElement>) {
-  return <div className={cn('rounded-lg border border-border bg-elev', className)} {...p} />;
+  return <div className={cn('rounded-xl border border-border bg-elev', className)} {...p} />;
 }
 export function CardHeader({ title, description, actions, icon: Icon }: { title: React.ReactNode; description?: React.ReactNode; actions?: React.ReactNode; icon?: LucideIcon }) {
   return (
     <div className="flex items-start justify-between gap-3 border-b border-border px-4 py-3">
       <div className="flex min-w-0 items-center gap-2">
-        {Icon && <Icon className="size-4 text-subtle" />}
+        {Icon && <span className="grid size-7 shrink-0 place-items-center rounded-lg bg-accent-soft text-accent"><Icon className="size-3.5" /></span>}
         <div className="min-w-0">
           <div className="truncate text-[13px] font-semibold">{title}</div>
           {description && <div className="mt-0.5 text-xs text-muted">{description}</div>}
@@ -99,20 +99,33 @@ const STATUS_TONE: Record<string, keyof typeof badgeColors> = {
   waiting_approval: 'warn', paused: 'warn', interrupted: 'warn', warn: 'warn', expired: 'default', skipped: 'default',
   failed: 'danger', error: 'danger', cancelled: 'default', rejected: 'danger', disconnected: 'default', disabled: 'default',
 };
+/** Plain-language names for statuses stored in the database. */
+const STATUS_LABEL: Record<string, string> = {
+  completed: 'Done', success: 'Done', connected: 'Connected', approved: 'Approved', idle: 'Idle',
+  running: 'Running', connecting: 'Connecting', queued: 'Waiting to start', pending: 'Waiting', info: 'Info',
+  waiting_approval: 'Needs your OK', paused: 'Paused', interrupted: 'Interrupted', warn: 'Warning', expired: 'Expired', skipped: 'Skipped',
+  failed: 'Failed', error: 'Error', cancelled: 'Cancelled', rejected: 'Rejected', disconnected: 'Not connected', disabled: 'Off',
+};
+export const statusLabel = (status: string) => STATUS_LABEL[status] ?? status.replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase());
 export function StatusBadge({ status }: { status: string }) {
   const tone = STATUS_TONE[status] ?? 'default';
-  return <Badge tone={tone} dot className={status === 'running' || status === 'connecting' ? '[&>span]:pulse-dot' : ''}>{status.replace(/_/g, ' ')}</Badge>;
+  return <Badge tone={tone} dot className={status === 'running' || status === 'connecting' ? '[&>span]:pulse-dot' : ''}>{statusLabel(status)}</Badge>;
 }
 
 export function Spinner({ className }: { className?: string }) { return <Loader2 className={cn('size-4 animate-spin text-subtle', className)} />; }
 
-export function Empty({ icon: Icon, title, description, action }: { icon: LucideIcon; title: string; description?: string; action?: React.ReactNode }) {
+export function Empty({ icon: Icon, title, description, action, tips }: { icon: LucideIcon; title: string; description?: React.ReactNode; action?: React.ReactNode; tips?: string[] }) {
   return (
     <div className="flex flex-col items-center justify-center px-6 py-14 text-center animate-in">
-      <div className="mb-3 grid size-10 place-items-center rounded-lg border border-border bg-sunken"><Icon className="size-5 text-subtle" /></div>
-      <div className="text-[13px] font-semibold">{title}</div>
-      {description && <div className="mt-1 max-w-sm text-xs leading-relaxed text-muted">{description}</div>}
-      {action && <div className="mt-4">{action}</div>}
+      <div className="relative mb-4 grid size-12 place-items-center rounded-2xl bg-accent-soft text-accent ring-8 ring-[color-mix(in_oklab,var(--accent)_6%,transparent)]"><Icon className="size-5" /></div>
+      <div className="text-sm font-semibold">{title}</div>
+      {description && <div className="mt-1.5 max-w-md text-[13px] leading-relaxed text-muted">{description}</div>}
+      {tips && tips.length > 0 && (
+        <ul className="mt-4 max-w-md space-y-1.5 text-left text-xs text-muted">
+          {tips.map((t) => <li key={t} className="flex gap-2"><span className="mt-1.5 size-1 shrink-0 rounded-full bg-accent" /><span>{t}</span></li>)}
+        </ul>
+      )}
+      {action && <div className="mt-5 flex flex-wrap justify-center gap-2">{action}</div>}
     </div>
   );
 }
@@ -121,17 +134,20 @@ export function ErrorNote({ children }: { children: React.ReactNode }) {
   return <div className="rounded-md border border-[color-mix(in_oklab,var(--danger)_35%,transparent)] bg-[color-mix(in_oklab,var(--danger)_8%,transparent)] px-3 py-2 text-xs text-danger">{children}</div>;
 }
 export function Note({ children, className }: { children: React.ReactNode; className?: string }) {
-  return <div className={cn('rounded-md border border-border bg-sunken px-3 py-2 text-xs leading-relaxed text-muted', className)}>{children}</div>;
+  return <div className={cn('flex gap-2 rounded-lg border border-border bg-sunken px-3 py-2.5 text-xs leading-relaxed text-muted', className)}><Info className="mt-px size-3.5 shrink-0 text-accent" /><div className="min-w-0">{children}</div></div>;
 }
 
-export function PageHeader({ title, description, actions }: { title: string; description?: string; actions?: React.ReactNode }) {
+export function PageHeader({ title, description, actions, icon: Icon }: { title: string; description?: React.ReactNode; actions?: React.ReactNode; icon?: LucideIcon }) {
   return (
-    <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
-      <div>
-        <h1 className="text-lg font-semibold tracking-tight">{title}</h1>
-        {description && <p className="mt-0.5 text-[13px] text-muted">{description}</p>}
+    <div className="mb-6 flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
+      <div className="flex min-w-0 items-center gap-3">
+        {Icon && <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-accent-soft text-accent"><Icon className="size-5" /></span>}
+        <div className="min-w-0">
+          <h1 className="text-xl font-semibold tracking-tight">{title}</h1>
+          {description && <p className="mt-0.5 max-w-2xl text-[13px] leading-relaxed text-muted">{description}</p>}
+        </div>
       </div>
-      {actions && <div className="flex items-center gap-2">{actions}</div>}
+      {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
     </div>
   );
 }
@@ -183,8 +199,8 @@ export const TabsContent = TabsPrimitive.Content;
 export function Table({ children }: { children: React.ReactNode }) {
   return <div className="overflow-x-auto"><table className="w-full text-left text-[13px]">{children}</table></div>;
 }
-export function Th({ children, className }: { children?: React.ReactNode; className?: string }) {
-  return <th className={cn('border-b border-border px-4 py-2 text-[11px] font-medium uppercase tracking-wide text-subtle', className)}>{children}</th>;
+export function Th({ children, className, ...p }: React.ThHTMLAttributes<HTMLTableCellElement>) {
+  return <th className={cn('border-b border-border px-4 py-2 text-[11px] font-medium uppercase tracking-wide text-subtle', className)} {...p}>{children}</th>;
 }
 export function Td({ children, className, ...p }: React.TdHTMLAttributes<HTMLTableCellElement>) {
   return <td className={cn('border-b border-border px-4 py-2.5 align-middle', className)} {...p}>{children}</td>;
@@ -193,7 +209,7 @@ export function Td({ children, className, ...p }: React.TdHTMLAttributes<HTMLTab
 export function Stat({ label, value, icon: Icon, hint, tone }: { label: string; value: React.ReactNode; icon: LucideIcon; hint?: React.ReactNode; tone?: 'danger' | 'success' }) {
   return (
     <Card className="p-4">
-      <div className="flex items-center justify-between text-xs text-muted"><span>{label}</span><Icon className="size-4 text-subtle" /></div>
+      <div className="flex items-center justify-between gap-2 text-xs text-muted"><span>{label}</span><span className="grid size-7 place-items-center rounded-lg bg-sunken text-subtle"><Icon className="size-3.5" /></span></div>
       <div className={cn('mt-2 text-2xl font-semibold tabular-nums tracking-tight', tone === 'danger' && 'text-danger', tone === 'success' && 'text-success')}>{value ?? <Spinner />}</div>
       {hint && <div className="mt-1 text-xs text-subtle">{hint}</div>}
     </Card>

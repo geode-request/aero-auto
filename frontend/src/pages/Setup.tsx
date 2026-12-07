@@ -87,14 +87,18 @@ export default function Setup() {
 
   return (
     <div className="mx-auto max-w-3xl space-y-4 p-4 md:p-6">
-      <div className="flex items-center gap-3">
-        <img src={`${import.meta.env.BASE_URL}logo.png`} alt="" className="size-12" />
-        <div>
-          <h1 className="text-lg font-semibold">Set up Aero Auto</h1>
-          <p className="text-[13px] text-muted">{completed} of {total} done. Run your automations on your PC and control them from anywhere.</p>
+      <div className="rounded-2xl border border-border bg-elev p-5">
+        <div className="flex items-center gap-3">
+          <img src={`${import.meta.env.BASE_URL}logo.png`} alt="" className="size-12" />
+          <div className="min-w-0 flex-1">
+            <h1 className="text-xl font-semibold tracking-tight">Set up Aero Auto</h1>
+            <p className="text-[13px] text-muted">A few steps to run automations on your PC and control them from anywhere.</p>
+          </div>
+          <div className="shrink-0 text-right"><div className="text-xl font-semibold tabular-nums">{completed}/{total}</div><div className="text-[11px] text-subtle">done</div></div>
         </div>
+        <div className="mt-4 h-2 overflow-hidden rounded-full bg-sunken"><div className="h-full rounded-full bg-accent transition-all" style={{ width: `${(completed / total) * 100}%` }} /></div>
+        {completed === total && <p className="mt-3 text-[13px] font-medium text-success">All set! Aero is ready to go.</p>}
       </div>
-      <div className="h-1.5 overflow-hidden rounded-full bg-sunken"><div className="h-full rounded-full bg-accent transition-all" style={{ width: `${(completed / total) * 100}%` }} /></div>
 
       {steps.map((s, i) => (
         <Card key={s.id} id={s.id} className={cn('scroll-mt-4 p-4', s.done && 'opacity-80')}>
@@ -102,7 +106,7 @@ export default function Setup() {
             {s.done ? <CircleCheck className="mt-0.5 size-5 shrink-0 text-success" /> : <Circle className="mt-0.5 size-5 shrink-0 text-subtle" />}
             <div className="min-w-0 flex-1">
               <div className="flex flex-wrap items-center gap-2">
-                <h2 className="text-[14px] font-semibold">{i + 1}. {s.title}</h2>
+                <h2 className={cn('text-[14px] font-semibold', s.done && 'text-muted line-through decoration-subtle')}>{i + 1}. {s.title}</h2>
                 {s.id === 'phone' && <Smartphone className="size-4 text-subtle" />}
                 {s.manual && (
                   <label className="ml-auto flex cursor-pointer items-center gap-1.5 text-xs text-muted">

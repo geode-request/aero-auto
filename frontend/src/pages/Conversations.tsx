@@ -19,10 +19,10 @@ export default function Conversations() {
   const remove = async (c: Conv) => { if (confirm(`Delete "${c.title}"?`)) await supabase.from('conversations').delete().eq('id', c.id); };
   return (
     <div className="mx-auto max-w-6xl p-5 md:p-7">
-      <PageHeader title="Conversations" description="Every Claude conversation, stored in Supabase with full message history." actions={<Button onClick={() => nav('/command')}><Plus />New conversation</Button>} />
+      <PageHeader icon={MessagesSquare} title="Conversations" description="All your chats with Claude, saved to your account so you can pick up where you left off." actions={<Button onClick={() => nav('/command')}><Plus />New conversation</Button>} />
       <Card>
         <div className="border-b border-border p-3"><div className="relative max-w-sm"><Search className="absolute left-2.5 top-2 size-4 text-subtle" /><Input className="pl-8" placeholder="Search titles…" value={q} onChange={(e) => setQ(e.target.value)} /></div></div>
-        {!loading && view.length === 0 ? <Empty icon={MessagesSquare} title="No conversations" description="Start one in the Command Center." /> : (
+        {!loading && view.length === 0 ? <Empty icon={MessagesSquare} title="No conversations yet" description="Start a chat and it will be saved here automatically." action={<Button onClick={() => nav('/command')}><Plus />Start a conversation</Button>} /> : (
           <Table>
             <thead><tr><Th>Title</Th><Th>Model</Th><Th>Agent</Th><Th>Project</Th><Th>Created</Th><Th>Updated</Th><Th /></tr></thead>
             <tbody>{view.map((c) => (

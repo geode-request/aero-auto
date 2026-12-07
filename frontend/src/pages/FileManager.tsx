@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Folder, FileText, ArrowUp, RefreshCw, FolderPlus, FilePlus, Save, Trash2, HardDrive, Cloud, Upload, Download } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
+import { Files, Folder, FileText, ArrowUp, RefreshCw, FolderPlus, FilePlus, Save, Trash2, HardDrive, Cloud, Upload, Download } from 'lucide-react';
 import { toast } from 'sonner';
 import { rt } from '@/lib/runtime';
 import { useRuntime, useTable } from '@/lib/hooks';
@@ -11,6 +12,7 @@ interface Entry { name: string; path: string; type: 'file' | 'dir'; size: number
 
 function LocalFiles() {
   const runtime = useRuntime();
+  const nav = useNavigate();
   const roots = useMemo(() => runtime.details?.workspace_roots ?? [], [runtime.details?.workspace_roots]);
   const [cwd, setCwd] = useState('');
   const [entries, setEntries] = useState<Entry[]>([]);
@@ -41,7 +43,7 @@ function LocalFiles() {
     try { await rt('/api/files/delete', { body: { path: e.path } }); if (open?.path === e.path) setOpen(null); void list(cwd); } catch (x) { toast.error(errMsg(x)); }
   };
 
-  if (!runtime.online || runtime.authError) return <Empty icon={HardDrive} title="Local runtime required" description="Local files are read through the runtime, limited to its authorized workspace roots. Start and pair it in Settings." />;
+  if (!runtime.online || runtime.authError) return <Card><Empty icon={HardDrive} title="Your PC isn't connected" description="To see files on your PC, start Aero on it and connect it in Settings. Aero can only open the folders you allowed." action={<Button variant="secondary" onClick={() => nav('/settings')}>Open Settings</Button>} /></Card>;
   return (
     <div className="grid gap-4 lg:grid-cols-[minmax(280px,380px)_1fr]">
       <Card>
@@ -55,14 +57,14 @@ function LocalFiles() {
         <div className="truncate border-b border-border px-3 py-1.5 font-mono text-[11px] text-subtle">{cwd}</div>
         {err && <div className="p-3 text-xs text-danger">{err}</div>}
         <div className="max-h-[65vh] overflow-y-auto p-1">
-          {entries.length === 0 && !err && <div className="p-4 text-center text-xs text-muted">Empty folder</div>}
+          {entries.length === 0 && !err && <div className="p-6 text-center text-xs text-muted">This folder is empty.</div>}
           {entries.map((e) => (
             <div key={e.path} className={`group flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-[13px] hover:bg-sunken ${open?.path === e.path ? 'bg-sunken' : ''}`}
               onClick={() => (e.type === 'dir' ? list(e.path) : openFile(e))}>
               {e.type === 'dir' ? <Folder className="size-4 text-accent" /> : <FileText className="size-4 text-subtle" />}
               <span className="min-w-0 flex-1 truncate">{e.name}</span>
               <span className="text-[11px] text-subtle">{e.type === 'file' ? fmtBytes(e.size) : ''}</span>
-              <button className="hidden text-subtle hover:text-danger group-hover:block" onClick={(x) => { x.stopPropagation(); void remove(e); }} aria-label="Delete"><Trash2 className="size-3.5" /></button>
+              <button className="text-subtle hover:text-danger lg:hidden lg:group-hover:block" title="Delete" onClick={(x) => { x.stopPropagation(); void remove(e); }} aria-label="Delete"><Trash2 className="size-3.5" /></button>
             </div>
           ))}
         </div>
@@ -71,7 +73,7 @@ function LocalFiles() {
         {open ? (<>
           <CardHeader title={<span className="font-mono text-xs">{open.path}</span>} actions={<Button size="sm" disabled={open.content === open.original} onClick={save}><Save />Save</Button>} />
           <Textarea className="min-h-[60vh] flex-1 rounded-none border-0 bg-transparent font-mono text-xs" value={open.content} onChange={(e) => setOpen({ ...open, content: e.target.value })} spellCheck={false} />
-        </>) : <Empty icon={FileText} title="No file open" description="Select a text file to view or edit it. Writes and deletes are recorded in the audit log." />}
+        </>) : <Empty icon={FileText} title="No file open" description="Choose a text file on the left to read or edit it. Every change is saved in the activity log." />}
       </Card>
     </div>
   );
@@ -87,16 +89,16 @@ function CloudFiles() {
   return (
     <Card>
       <div className="flex flex-wrap items-center gap-2 border-b border-border p-3">
-        <Select className="w-48" value={project} onChange={(e) => setProject(e.target.value)}><option value="">All files</option><option value="none">No project</option>{projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</Select>
+        <Select className="w-full sm:w-48" value={project} onChange={(e) => setProject(e.target.value)}><option value="">All files</option><option value="none">No project</option>{projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</Select>
         <input ref={input} type="file" multiple hidden onChange={async (e) => { if (e.target.files?.length) await uploadFiles(e.target.files, project && project !== 'none' ? project : null); e.target.value = ''; }} />
         <Button size="sm" className="ml-auto" onClick={() => input.current?.click()}><Upload />Upload</Button>
       </div>
-      {view.length === 0 ? <Empty icon={Cloud} title="No stored files" description="Attachments, generated documents and reports live here, in your private Supabase Storage bucket." /> : (
+      {view.length === 0 ? <Empty icon={Cloud} title="No files yet" description="Uploads, attachments and reports Claude makes are kept here, private to you." action={<Button size="sm" onClick={() => input.current?.click()}><Upload />Upload files</Button>} /> : (
         <div className="divide-y divide-border">{view.map((f) => (
           <div key={f.id} className="flex items-center gap-3 px-4 py-2 text-[13px]">
-            <FileText className="size-4 text-subtle" /><span className="min-w-0 flex-1 truncate">{f.name}</span>
-            <Badge>{projects.find((p) => p.id === f.project_id)?.name ?? 'no project'}</Badge><Badge>{f.folder}</Badge>
-            <span className="w-16 text-right text-xs text-subtle">{fmtBytes(f.size_bytes)}</span><span className="w-20 text-right text-xs text-subtle">{timeAgo(f.created_at)}</span>
+            <FileText className="size-4 shrink-0 text-subtle" /><span className="min-w-0 flex-1 truncate">{f.name}</span>
+            <Badge className="max-sm:hidden">{projects.find((p) => p.id === f.project_id)?.name ?? 'No project'}</Badge><Badge className="max-md:hidden">{f.folder}</Badge>
+            <span className="w-16 shrink-0 text-right text-xs text-subtle">{fmtBytes(f.size_bytes)}</span><span className="w-20 shrink-0 text-right text-xs text-subtle max-sm:hidden">{timeAgo(f.created_at)}</span>
             <Button size="icon-sm" variant="ghost" onClick={() => downloadFile(f)} aria-label="Download"><Download /></Button>
             <Button size="icon-sm" variant="ghost" onClick={() => deleteFile(f)} aria-label="Delete"><Trash2 /></Button>
           </div>
@@ -109,11 +111,11 @@ function CloudFiles() {
 export default function FileManager() {
   return (
     <div className="mx-auto max-w-7xl p-5 md:p-7">
-      <PageHeader title="File Manager" description="Local workspace files (through the runtime) and cloud files (Supabase Storage)." />
+      <PageHeader icon={Files} title="File Manager" description="Browse and edit files in the folders Aero can use on your PC, and the files saved to your account online." />
       <Tabs defaultValue="local">
-        <TabsList><TabsTrigger value="local">Local workspace</TabsTrigger><TabsTrigger value="cloud">Cloud storage</TabsTrigger></TabsList>
+        <TabsList><TabsTrigger value="local"><span className="flex items-center gap-1.5"><HardDrive className="size-3.5" />On your PC</span></TabsTrigger><TabsTrigger value="cloud"><span className="flex items-center gap-1.5"><Cloud className="size-3.5" />Online</span></TabsTrigger></TabsList>
         <TabsContent value="local" className="mt-4"><LocalFiles /></TabsContent>
-        <TabsContent value="cloud" className="mt-4"><CloudFiles /><Note className="mt-3">Files are stored under your user ID in a private bucket; Row Level Security limits access to you.</Note></TabsContent>
+        <TabsContent value="cloud" className="mt-4"><CloudFiles /><Note className="mt-3">Online files are private: only you can see or download them.</Note></TabsContent>
       </Tabs>
     </div>
   );

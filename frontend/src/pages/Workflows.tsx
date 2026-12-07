@@ -57,9 +57,9 @@ export default function Workflows() {
 
   return (
     <div className="mx-auto max-w-7xl p-5 md:p-7">
-      <PageHeader title="Workflow Studio" description="Visual automations executed by the local runtime engine, with persistent state and history." actions={<Button onClick={() => setCreate(true)}><Plus />New workflow</Button>} />
+      <PageHeader icon={Workflow} title="Workflow Studio" description="Automations you build from blocks: when something happens, do these steps. They run on your PC and keep a full history." actions={<Button onClick={() => setCreate(true)}><Plus />New workflow</Button>} />
       <Card>
-        {!loading && rows.length === 0 ? <Empty icon={Workflow} title="No workflows yet" description="Chain triggers, Claude, MCP tools, logic and outputs into automations." action={<Button onClick={() => setCreate(true)}><Plus />New workflow</Button>} /> : (
+        {!loading && rows.length === 0 ? <Empty icon={Workflow} title="No workflows yet" description="A workflow is a recipe: a trigger (like a time or a new file), then the steps to take." tips={['Drag blocks onto the canvas and connect them.', 'Use Claude, tools and simple if/then logic.', 'Run it by hand, on a schedule, or from a webhook.']} action={<Button onClick={() => setCreate(true)}><Plus />New workflow</Button>} /> : (
           <Table>
             <thead><tr><Th>Workflow</Th><Th>Nodes</Th><Th>Triggers</Th><Th>Last run</Th><Th>Enabled</Th><Th>Updated</Th><Th className="text-right">Actions</Th></tr></thead>
             <tbody>{rows.map((w) => {
@@ -69,7 +69,7 @@ export default function Workflows() {
                 <tr key={w.id} className="cursor-pointer hover:bg-sunken" onClick={() => nav(`/workflows/${w.id}`)}>
                   <Td><div className="font-medium">{w.name}</div><div className="max-w-sm truncate text-xs text-muted">{w.description || 'No description'}</div></Td>
                   <Td className="tabular-nums text-muted">{w.definition.nodes.length}</Td>
-                  <Td><div className="flex flex-wrap gap-1">{triggers.map((t) => <Badge key={t}>{t.replace('_', ' ')}</Badge>)}</div></Td>
+                  <Td><div className="flex flex-wrap gap-1">{triggers.map((t) => <Badge key={t}>{t.replace(/_/g, ' ')}</Badge>)}</div></Td>
                   <Td>{last ? <div className="flex items-center gap-2"><StatusBadge status={last.status} /><span className="text-xs text-subtle">{timeAgo(last.created_at)}</span></div> : <span className="text-xs text-subtle">never</span>}</Td>
                   <Td onClick={(e) => e.stopPropagation()}><Switch checked={w.enabled} onCheckedChange={(v) => toggle(w, v)} /></Td>
                   <Td className="text-muted">{timeAgo(w.updated_at)}</Td>

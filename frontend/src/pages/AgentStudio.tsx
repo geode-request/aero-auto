@@ -82,7 +82,7 @@ export default function AgentStudio() {
 
   return (
     <div className="mx-auto max-w-7xl p-5 md:p-7">
-      <PageHeader title="Agent Studio" description="Design agents with their own instructions, model, tools, permissions and limits." actions={<Button onClick={() => setEdit(blank())}><Plus />New agent</Button>} />
+      <PageHeader icon={Bot} title="Agent Studio" description="Agents are helpers with their own job description. Give one instructions, pick what it may use, and run it whenever you like." actions={<Button onClick={() => setEdit(blank())}><Plus />New agent</Button>} />
 
       <div className="mb-6">
         <div className="mb-2 text-xs font-medium text-muted">Start from a template</div>
@@ -101,7 +101,7 @@ export default function AgentStudio() {
       </div>
 
       {!loading && agents.length === 0 ? (
-        <Card><Empty icon={Bot} title="No agents yet" description="Create one from scratch or start from a template above." action={<Button onClick={() => setEdit(blank())}><Plus />New agent</Button>} /></Card>
+        <Card><Empty icon={Bot} title="No agents yet" description="Pick a template above to start fast, or make your own." tips={['Give it a clear job, like “Review my pull requests”.', 'Choose which tools and folders it may use.', 'Anything risky still waits for your OK.']} action={<Button onClick={() => setEdit(blank())}><Plus />New agent</Button>} /></Card>
       ) : (
         <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
           {agents.map((a) => {
@@ -174,7 +174,7 @@ export default function AgentStudio() {
         )}
       </Dialog>
 
-      <Dialog open={!!run} onOpenChange={(o) => !o && setRun(null)} title={`Run ${run?.name ?? ''}`} description="Runs in the background on your local runtime. Track it in Agent Activity."
+      <Dialog open={!!run} onOpenChange={(o) => !o && setRun(null)} title={`Run ${run?.name ?? ''}`} description="It runs in the background on your PC. Follow along in Agent Activity."
         footer={<><Button variant="secondary" onClick={() => setRun(null)}>Cancel</Button><Button onClick={start} disabled={!prompt.trim()}><Play />Start task</Button></>}>
         <div className="space-y-3">
           <Field label="Task"><Textarea rows={5} value={prompt} onChange={(e) => setPrompt(e.target.value)} placeholder="Describe what the agent should do…" /></Field>

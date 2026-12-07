@@ -137,7 +137,7 @@ function Editor() {
 
   const execute = async () => {
     let input: unknown;
-    try { input = JSON.parse(runInput || '{}'); } catch { return toast.error('Input must be valid JSON'); }
+    try { input = JSON.parse(runInput || '{}'); } catch { return toast.error('The starting data isn\'t valid JSON'); }
     if (dirty) await save();
     try {
       const r = await startWorkflow(id!, input, runtime);
@@ -231,8 +231,8 @@ function Editor() {
         </div>
       </div>
 
-      <Dialog open={runOpen} onOpenChange={setRunOpen} title="Run workflow" description="Input is available to nodes as {{input.*}}." footer={<><Button variant="secondary" onClick={() => setRunOpen(false)}>Cancel</Button><Button onClick={execute}><Play />Run now</Button></>}>
-        <Field label="Input (JSON)"><Textarea rows={8} className="font-mono text-xs" value={runInput} onChange={(e) => setRunInput(e.target.value)} /></Field>
+      <Dialog open={runOpen} onOpenChange={setRunOpen} title="Run workflow" description="Optional starting data for this run. Blocks can use it as {{input.name}}." footer={<><Button variant="secondary" onClick={() => setRunOpen(false)}>Cancel</Button><Button onClick={execute}><Play />Run now</Button></>}>
+        <Field label="Starting data (JSON)" hint="leave as {} if you don't need any"><Textarea rows={8} className="font-mono text-xs" value={runInput} onChange={(e) => setRunInput(e.target.value)} /></Field>
       </Dialog>
 
       <Dialog open={Boolean(inspect && inspected && !selected)} onOpenChange={(o) => !o && setInspect(null)} title={`Node output: ${inspect}`} wide>
@@ -247,7 +247,7 @@ function Editor() {
         )}
       </Dialog>
 
-      <Dialog open={webhookOpen} onOpenChange={setWebhookOpen} title="Webhook trigger" description="POST JSON to this URL to queue a run. The local runtime picks queued runs up within a few seconds.">
+      <Dialog open={webhookOpen} onOpenChange={setWebhookOpen} title="Webhook trigger" description="POST JSON to this URL to queue a run. Aero on your PC starts it within a few seconds.">
         <div className="space-y-3 text-xs">
           <Code className="whitespace-pre-wrap break-all">{`curl -X POST "${import.meta.env.VITE_SUPABASE_URL}/functions/v1/workflow-webhook?workflow=${id}" \\
   -H "x-aero-webhook-secret: ${wf.webhook_secret}" \\
@@ -291,12 +291,12 @@ function NodeConfig({ node, onChange, onDelete, onDuplicate, agents, servers, to
       </div>
       <p className="mb-3 text-xs text-muted">{spec?.description}</p>
       <div className="space-y-3">
-        <Field label="Label"><Input value={node.data.label} onChange={(e) => onChange({ label: e.target.value })} /></Field>
+        <Field label="Name"><Input value={node.data.label} onChange={(e) => onChange({ label: e.target.value })} /></Field>
         {spec?.fields.map((f) => <Field key={f.key} label={f.label} hint={f.help}>{renderField(f)}</Field>)}
         {spec?.category !== 'trigger' && (
           <div className="grid grid-cols-2 gap-2 border-t border-border pt-3">
-            <Field label="Retries"><Input type="number" min={0} max={5} value={node.data.retries ?? 0} onChange={(e) => onChange({ retries: Number(e.target.value) })} /></Field>
-            <Field label="Timeout (s)"><Input type="number" min={1} max={3600} value={node.data.timeoutSeconds ?? 300} onChange={(e) => onChange({ timeoutSeconds: Number(e.target.value) })} /></Field>
+            <Field label="Try again if it fails" hint="times"><Input type="number" min={0} max={5} value={node.data.retries ?? 0} onChange={(e) => onChange({ retries: Number(e.target.value) })} /></Field>
+            <Field label="Give up after" hint="seconds"><Input type="number" min={1} max={3600} value={node.data.timeoutSeconds ?? 300} onChange={(e) => onChange({ timeoutSeconds: Number(e.target.value) })} /></Field>
           </div>
         )}
         {spec?.sensitive && <Note>This node pauses the run for your approval before it acts.</Note>}

@@ -58,11 +58,11 @@ export default function ServerManagement() {
   const patch = (i: number, p: Partial<CustomTool & { schemaText: string }>) => setDraft((d) => d.map((t, j) => (j === i ? { ...t, ...p } : t)));
 
   if (!runtime.online || runtime.authError) {
-    return <div className="mx-auto max-w-5xl p-7"><PageHeader title="Server Management" description="Build and run your own MCP servers." /><Card><Empty icon={Server} title="Local runtime required" description="Custom MCP servers are created and run on your machine by the local runtime. Start and pair it in Settings." /></Card></div>;
+    return <div className="mx-auto max-w-5xl p-7"><PageHeader icon={Server} title="Server Management" description="Build your own MCP servers: add tools, then start and test them." /><Card><Empty icon={Server} title="Your PC isn't connected" description="Your own MCP servers are built and run on your PC. Start Aero on your PC and connect it in Settings to use this page." /></Card></div>;
   }
   return (
     <div className="mx-auto max-w-7xl p-5 md:p-7">
-      <PageHeader title="Server Management" description="Develop custom MCP servers: define tools and input schemas, start/stop them, test and debug." actions={<Button onClick={() => setCreate(true)}><Plus />New server project</Button>} />
+      <PageHeader icon={Server} title="Server Management" description="Build your own MCP servers. Describe each tool, write what it does, then start, test and debug it here." actions={<Button onClick={() => setCreate(true)}><Plus />New server project</Button>} />
       <div className="grid gap-4 lg:grid-cols-[260px_1fr]">
         <Card className="h-fit">
           <CardHeader title="Custom servers" actions={<Button size="icon-sm" variant="ghost" onClick={load}><RefreshCw /></Button>} />
@@ -107,7 +107,7 @@ export default function ServerManagement() {
               <Button variant="secondary" onClick={() => setDraft((d) => [...d, { name: `tool_${d.length + 1}`, description: '', input_schema: {}, schemaText: '{\n  "type": "object",\n  "properties": {},\n  "required": []\n}', handler: 'return { ok: true, args };' }])}><Plus />Add tool</Button>
             </div>
           </Card>
-        ) : <Card><Empty icon={Server} title="Select or create a server" description="Server projects are generated under mcp-servers/custom/ using the official MCP TypeScript SDK and registered in MCP Hub." /></Card>}
+        ) : <Card><Empty icon={Server} title="Pick a server, or make a new one" description="New servers are created on your PC in the mcp-servers/custom folder and added to MCP Hub for you." /></Card>}
       </div>
       <Dialog open={create} onOpenChange={setCreate} title="New MCP server project" footer={<Button loading={busy} onClick={createServer}>Create</Button>}>
         <div className="space-y-3">
